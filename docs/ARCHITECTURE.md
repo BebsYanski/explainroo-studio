@@ -1,0 +1,393 @@
+# Explainroo Studio: Architecture (Phase 1, approved, rev 3)
+
+Status: APPROVED by the owner on 2026-11-17, with the refinements recorded in section 15. No application code exists yet.
+Everything marked CONFIRMED comes from output the owner pasted. Everything marked ASSUMED or OPEN has not been verified.
+
+---
+
+## 1. Verified facts that shape the design
+
+| # | Fact | Source |
+|---|------|--------|
+| F1 | Explainroo 0.5.0 (tag v0.5.0, HEAD one commit ahead), ESM, Node >= 20.11. Entry: `bin/explainroo.js`. | package.json, git log |
+| F2 | Node is at `/home/yan/.nvm/versions/node/v22.23.3/bin/node` (nvm). ffmpeg `/usr/bin/ffmpeg`. Chrome `/usr/bin/google-chrome` (reported by `doctor`). | shell output, doctor --json |
+| F3 | Invocation: `node bin/explainroo.js <command> [project] [options]`. Project is a positional path, defaults to cwd. Every command accepts `--json`. | help text, docs |
+| F4 | `bin/explainroo.js` sets `process.exitCode` from `main()`'s return value; an uncaught error prints a stack to stderr and exits 1. A 5 s unref'd timer forces exit if handles linger. | bin/explainroo.js |
+| F5 | `check` exits 1 when it finds an error (findings, not a crash). | `check --help` |
+| F6 | `src/browser.js` registers a one-time SIGINT/SIGTERM handler, but only once Chrome is launched (`launch()` calls `hookExit()`). The handler closes every open browser, then exits 130. It does not touch ffmpeg or other children. Before Chrome launches (e.g. during `voice`), no handler exists. | browser.js lines 50-80 |
+| F20 | Chrome lookup order: `EXPLAINROO_CHROME` or `CHROME_PATH` env, then playwright-installed Chromium, then `/usr/bin/google-chrome`, `/usr/bin/google-chrome-stable`, `/usr/bin/chromium`, `/usr/bin/chromium-browser`, `/snap/bin/chromium`. Chrome is launched with `--no-sandbox`. | browser.js |
+| F21 | `doctor --json` run with `env -i HOME=$HOME PATH=/usr/bin:/bin` and absolute node path succeeded: node, ffmpeg and Chrome reported ready. Output was cut at 1200 bytes, so only the first ~8 checks were seen. Doctor proves presence only, not a real render. | S1 |
+| F22 | CONFIRMED from `cli.js`: `main()` returns 0 on success; 1 when a command throws (ProjectError, ScriptError or any other error: message on stderr as `error: <msg>`, or `{ "error": ... }` on stdout with `--json`) and when a publish fails; 2 only for an unknown command. So `check` findings (F5) and an execution error BOTH exit 1 and must be told apart by output (see 4.5). | cli.js lines 310-320, 452-472 |
+| F7 | `voice`, `check`, `still`, `sheet`, `render`, `export`, `package` all call `prepare()`, which synthesizes missing narration and writes `build/timeline.json`. | grep of `prepare(` |
+| F8 | `lock.js` is imported by ai-clips, env, history, oauth, publish. NOT directly by cli, qa, render, pipeline. Whether voice/render are protected indirectly via history.js is OPEN. | grep -l |
+| F9 | Frame commands start a local HTTP server and headless Chrome (playwright-core). A documented failure on busy machines: closed browser / EPIPE, mitigated with `render --workers 2`. | pipeline.js, troubleshooting |
+| F10 | `voice --estimate --json` prints `{ "estimate": { seconds, words, perMinute, speechSeconds, perScene, scenes, pauses, end, other } }`. Estimate 237.7 s vs actual render 232.37 s on the sample episode. | pasted output |
+| F11 | `history --json` prints `{ open[], spend{usd,attempts,unknown_price,may_have_cost_usd,characters}, versions[], jobs[] }`. Each version has: time, file, format, draft, full, range, width, height, fps, size, lang, script, duration, sha256, version, identity, and a `verify` block `{ ok, warnings, loudness, understood, report }`. | pasted output |
+| F12 | `doctor --json` prints `{ ok, project, languages, setup[], checks[{name,state,ok,detail,info?}] }`. Check names seen: node, ffmpeg, chrome, espeak-ng, misaki ja, misaki zh, voice model, speech check model, language model, keys file, runs from, examples. States: ready, not needed, (missing). | pasted output |
+| F13 | Project layout (docs settings): video.json, script.md, scenes.js, assets/, build/ (regenerable), out/, history/ (keep), optional post.json, .gitignore. Real projects add extras (brand.js, README.md, research-notes.md, publishing/). | docs, real project |
+| F14 | `video.json` `theme` can be a relative path outside the project (`../../brand/copper-code-look.json`). | real project |
+| F15 | 18 projects with video.json under `videos/`, depth up to 6. Two `_template`. Two never rendered. | survey output |
+| F16 | `voice` field in video.json: a string = Kokoro (free). An object with `provider` of `elevenlabs` or `cartesia` = paid; `recording` = free. `languages.<code>.voice` can override per language. | docs voices, languages |
+| F17 | Paid voice: `voice --force` rebuys all, `--new` rebuys uncertain sentences. Because of F7, other commands could also buy missing speech. | docs voices + F7 |
+| F18 | Output names vary with `--size`, `--platform`, `--lang`, `--out` (suffixes, `build/<lang>/`, `out/<lang>/`). | docs sizes, languages |
+| F19 | Doctor settings file: `/home/yan/.config/explainroo/.env`. Model cache: `~/.cache/explainroo/`. | doctor, docs |
+
+ASSUMED (to be tested): exit 0 means success for all commands except check; `--json` behaviour while a command is still running; a SIGINT to the process group cleans up Chrome and ffmpeg; Explainroo finds Chrome without a login-shell environment; WebKitGTK can play the rendered MP4.
+
+---
+
+## 2. Key decisions
+
+D1. **Separate repository**: `~/Projects/AI-Video-Projects/explainroo-studio`, sibling of `explainroo`. Studio never writes into the Explainroo repo.
+D2. **Stack unchanged**: Tauri 2, React, TypeScript, Vite, Tailwind, Rust, SQLite, Lucide. SQLite is owned by Rust via `rusqlite` (bundled). The frontend never touches the database or the filesystem directly.
+D3. **Explainroo is a black box behind a runner.** Studio calls `node <entry> <command> ...` with absolute paths. It reads documented `--json` output for structured facts and never parses Explainroo's internal files except for existence checks.
+D4. **Stage definitions are data** (`stages.json`, bundled with Studio and pinned to a tested Explainroo version), not code. No Explainroo command strings in the frontend.
+D5. **Success is never inferred from the exit code alone.** Each stage has verification rules (section 4.5).
+D6. **Studio's own files live outside project folders**: database, logs and backups go in the app data directory, so projects (possibly under git) stay clean.
+D7. **Archive** = a flag in the database. **Rename** = display name in the database. Renaming or moving a folder on disk is not in the MVP.
+D8. **Live console uses text mode; verification uses `--json`/files afterwards.** Reason: live progress lines are meant for humans, and the interaction of `--json` with progress output is unverified (spike S2).
+
+---
+
+## 3. System overview
+
+```
+React UI (WebKitGTK webview)
+   |  typed invoke() + event Channel (log lines, run state)
+Tauri commands (thin: validate, call service, map errors)
+   |
+Rust services
+   |-- environment   locate node/entry/ffmpeg, run doctor, version
+   |-- projects      scan, import, status derivation, metadata read
+   |-- stages        stage definitions, preflight, cost gate
+   |-- runner        spawn in own process group, stream, cancel, per-project mutex
+   |-- verify        post-run output checks, history --json cross-check, ffprobe
+   |-- files         sandboxed list/read/save with backup + conflict check
+   |-- assets        listing, media probe (ffprobe), missing-asset detection
+   |-- db            rusqlite, migrations
+   +-- logs          per-run log files on disk
+        |
+Explainroo CLI (node)   Filesystem   SQLite   ffprobe/ffmpeg
+```
+
+---
+
+## 4. Explainroo integration
+
+### 4.1 Locating things
+Settings hold absolute paths: `explainroo_dir`, `node_path`, `ffmpeg_path`, `ffprobe_path`, `editor_command`. Defaults are proposed by detection and confirmed by the user, never silently assumed. Node detection scans `~/.nvm/versions/node/*` and picks the highest version >= 20.11. If a stored node path stops existing (nvm upgrade), Studio rescans and asks.
+
+### 4.2 Process environment
+Spawn with `Command::new(node_path).args([entry, command, project_dir, ...flags])`. No shell is involved. `cwd` = project dir. `PATH` = `dirname(node_path)` + a fixed system path (`/usr/local/bin:/usr/bin:/bin`) + the inherited PATH. `HOME` is kept so `~/.cache/explainroo` and `~/.config/explainroo` resolve. No environment variable is changed globally. Studio sets `EXPLAINROO_CHROME` only if the owner configures a Chrome path in Settings; otherwise Explainroo's own lookup (F20) is used, and `/usr/bin/google-chrome` was found under a minimal environment (F21).
+
+### 4.3 Preflight (before every run)
+1. Project path exists and still looks like a project (`video.json` present).
+2. Explainroo version equals the tested version or the user has acknowledged a mismatch.
+3. No other run is active for that project (section 4.7).
+4. Scene ids in `script.md` (`## id` headings) match function names in `scenes.js` where cheaply checkable; otherwise leave it to `check`.
+5. Cost gate (4.6).
+
+### 4.4 Stage definitions (initial, MVP)
+
+| Stage | Command | Flags exposed | Reads | Expected writes |
+|---|---|---|---|---|
+| Estimate | `voice --estimate --json` | none | script.md, video.json | nothing (free, safe) |
+| Voice | `voice` | `--force` (confirm) | script.md, video.json | `build/voice/<scene>.wav` + `.json`, `build/timeline.json` |
+| Validate | `check` | none | scenes.js, script.md, build/ | nothing documented |
+| Sheet | `sheet` | none | same | `out/sheet.jpg` |
+| Stills | `still` | none | same | `out/stills/<scene>@end.png` |
+| Render | `render` | `--draft`, `--quality fast` | same | `out/video.mp4` (or `out/draft.mp4`), `.srt`, `.vtt`, `.cover.jpg`, `.chapters.txt` |
+| Verify | `verify` | none | out/video.mp4 | `out/report.json` |
+
+Soft ordering shown in the UI: Voice, Validate, (Sheet/Stills), Render, Verify. Nothing in Explainroo enforces it (F7), so Studio warns instead of blocking, except where verification data proves a prerequisite is missing. `--size`, `--platform`, `--lang`, `--out`, `--format`, `--from/--to`, `--workers` are post-MVP; the UI detects and displays such projects but only runs default-variant stages. Exception: if a render fails with the documented browser/EPIPE symptom, Studio may offer a retry with `--workers 2` as an explicit user action.
+
+### 4.5 Verification (what "succeeded" means)
+
+| Stage | Succeeded when |
+|---|---|
+| Estimate | exit 0 and JSON parses with `estimate.seconds` |
+| Voice | exit 0 AND for every scene id in script.md, `build/voice/<id>.wav` and `<id>.json` exist AND `build/timeline.json` mtime >= run start |
+| Validate | Exit 0 = passed. Exit 1 is ambiguous (findings OR execution error, F22), so Studio runs `check --json` and classifies the parsed output: an `error` key = execution error (`failed`); a result with findings = `findings`. Output that cannot be classified is `unverified`, never `findings`. The exact JSON shape is confirmed in M5.2 with fixtures (one deliberate finding, one deliberate error). Other exit codes = `failed`. |
+| Sheet | exit 0 AND `out/sheet.jpg` mtime >= run start and size > 0 |
+| Stills | exit 0 AND at least one `out/stills/*.png` with mtime >= run start |
+| Render | exit 0 AND `out/video.mp4` (draft: `out/draft.mp4`) exists with mtime >= start AND ffprobe reads duration/resolution AND, for a final, `history --json` has a version whose `file` matches, `full == true`, and `sha256` equals the file's hash |
+| Verify | exit 0 AND `history --json` shows a `verify` block for the current file hash with `ok == true` (warnings shown) |
+
+Statuses stored: `succeeded`, `failed`, `findings`, `cancelled`, `interrupted`, `unverified` (exit 0 but a verification rule failed). Only `succeeded` counts as done. Exit codes other than F5 are unverified (open question O2).
+
+### 4.6 Cost gate
+Read `video.json` `voice` (and `languages.*.voice`). Free: string, `provider: kokoro`, `provider: recording`. Paid: `elevenlabs`, `cartesia`. For paid projects, every stage that can synthesize (voice, check, sheet, still, render) requires a confirmation dialog stating that speech may be bought and showing current spend from `history --json`. `--force` always requires confirmation with an explicit "rebuys every sentence" warning. Setting "block paid providers" defaults to ON for the MVP (owner can switch off). `image`, `clip`, `share`, `publish`, `connect` are never exposed in the MVP.
+
+### 4.7 Concurrency
+A per-project mutex keyed by canonical path, held in memory. On startup, any `runs` row still `running` becomes `interrupted`. Studio cannot see an Explainroo command started from a terminal; the UI states this limitation, and the docs already warn not to run `voice` alongside frame commands.
+
+### 4.8 Cancellation
+Spawn each run with `process_group(0)`. Cancel = SIGINT to the group, wait 5 s, SIGTERM, wait 3 s, SIGKILL. Why the group matters: Explainroo's own handler (F6) only closes Chrome and only exists after Chrome has launched; ffmpeg children are not handled by it. Because the handler uses `process.once`, a second signal falls back to default termination, which is what the escalation relies on. Exit code 130 or death by signal, with a cancel requested, is recorded `cancelled`. Partial outputs are left alone and reported, never deleted. After cancel, Studio checks the group for surviving Chrome/ffmpeg processes. Real-world cleanup is still spike S3.
+
+### 4.9 Console streaming
+stdout and stderr read on separate tasks, tagged by stream, batched to the UI every ~50 ms through a Tauri Channel, and appended to `logs/run-<id>.log` as they arrive. Log files are capped per run (default 20 MB, tail kept) with a note in the UI if truncated. Secrets: Explainroo masks keys itself; Studio additionally never passes keys on the command line.
+
+### 4.10 Automatic mode (owner decision Q7)
+- The owner ticks stages. Studio sorts them into the fixed dependency order: Voice, Validate, Sheet, Stills, Render, Verify. Estimate is not part of batches.
+- Preflight warns about soft prerequisites: Render selected without Voice and with no `build/voice` outputs warns that Render will synthesize narration itself (F7). Verify selected without Render and with no `out/video.mp4` is blocked, because it has nothing to check.
+- Outcome classes:
+  - Execution error or verification failure (`failed`, `unverified`): the batch is `halted`. No automatic retry. The owner may explicitly retry that stage or end the batch. The stage is never skipped.
+  - Quality findings (`findings` from `check`): the batch is `paused`. Studio shows the findings and requires an explicit Continue or Stop. The decision and its time are stored in `batch_decisions`.
+  - `cancelled`: the batch is `cancelled`.
+- Findings are never treated as execution errors, and execution errors are never offered a "continue anyway".
+- The cost gate (4.6) is evaluated for the whole batch before it starts and again before any stage with a new cost implication. Paid-voice operations need the opt-in setting plus an explicit confirmation that shows the cost implications.
+- A halted or paused batch is never resumed silently. A new batch is a fresh decision.
+
+---
+
+## 5. Project model
+
+**Identification.** A project is a directory containing `video.json`. This is Studio's own scan rule, not an Explainroo rule (assumption A5). Scan skips `node_modules`, `.git`, `build`, `out`, `history`, `assets`, and caps depth at 8. Scan roots are user-managed (the Explainroo `videos/` folder is just one root; any other folder can be added or imported individually). Scanning is read-only and only produces candidates; the user imports the ones they want. Folders whose name starts with `_` are labelled "template?" but not hidden.
+
+**Registry.** Stores the canonical absolute path only. Nothing is copied into the database or moved.
+
+**Two separate status dimensions (owner decision Q1).**
+
+Lifecycle (stored): `active` or `archived` (the `archived` flag). Archiving says nothing about production. A project path that no longer exists is shown as "missing" (the `missing` flag), which is a file-system fact, not a production status.
+
+Production status (derived from `runs`, never stored, never invented). Evaluate the latest run first:
+- *Not started*: the project has no runs.
+- *Running*: a run is `running` and holds the project mutex.
+- *Review required*: the latest run is a `check` with status `findings`.
+- *Failed*: the latest run is `failed` or `unverified`. A later successful run clears it. It never changes the lifecycle status.
+- *Cancelled*: the latest run is `cancelled` or `interrupted`.
+- If the latest run `succeeded`: *Completed* when a final render succeeded AND `verify` is ok for the same file hash (from `history --json`); otherwise *In progress*.
+
+*In progress* is an addition by Claude that the owner has not yet confirmed. Without it, a project with a finished voice stage would read as "Not started". Dashboard counts: lifecycle counts (active, archived) and production counts per status, all from the database and these rules.
+
+**External dependencies.** On import, resolve `theme` if it is a relative `.json` path and flag projects whose theme (or other relative references) point outside the folder. Duplicate shows a warning about this.
+
+**Create** uses `explainroo init <dir> --title --theme --size --pace --language --voice` through the runner (so it depends on runner milestones). Studio refuses to run it into an existing non-empty directory. Metadata not supported by `init` (description, target duration) are written through `explainroo set` (`targetSeconds`) or kept only in Studio's database (description). Studio invents no new project files.
+
+**Duplicate** (later milestone): copies source files only (video.json, script*.md, scenes.js, strings*.json, assets/, root extras), excludes `build/`, `out/`, `history/`, `node_modules`, `.env`. Refuses an existing destination. Warns that paid-speech history is not copied.
+
+**Archive** = database flag. **Rename** = display name.
+
+---
+
+## 6. Storage
+
+App data dir (Tauri path resolver, expected `~/.local/share/<app-id>/`):
+```
+studio.db
+logs/run-<id>.log
+backups/<project-id>/<yyyyMMdd-HHmmss>/<relative path>
+```
+
+### 6.1 SQLite schema v1
+```sql
+PRAGMA foreign_keys = ON;
+PRAGMA user_version = 1;
+
+CREATE TABLE settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE scan_roots (
+  id       INTEGER PRIMARY KEY,
+  path     TEXT NOT NULL UNIQUE,
+  added_at TEXT NOT NULL
+);
+
+CREATE TABLE projects (
+  id             INTEGER PRIMARY KEY,
+  path           TEXT NOT NULL UNIQUE,         -- canonical absolute path
+  display_name   TEXT NOT NULL,
+  video_title    TEXT,                         -- cached from video.json
+  description    TEXT,                         -- Studio-only note
+  archived       INTEGER NOT NULL DEFAULT 0,
+  missing        INTEGER NOT NULL DEFAULT 0,
+  added_at       TEXT NOT NULL,
+  last_opened_at TEXT,
+  last_scanned_at TEXT
+);
+
+CREATE TABLE runs (
+  id                 INTEGER PRIMARY KEY,
+  project_id         INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  batch_id           TEXT,                     -- groups stages of one automatic run
+  mode               TEXT NOT NULL CHECK (mode IN ('guided','automatic')),
+  stage              TEXT NOT NULL,
+  argv_json          TEXT NOT NULL,            -- exact argv, for the console and audit
+  status             TEXT NOT NULL CHECK (status IN
+                       ('running','succeeded','failed','findings','cancelled','interrupted','unverified')),
+  exit_code          INTEGER,
+  started_at         TEXT NOT NULL,
+  finished_at        TEXT,
+  duration_ms        INTEGER,
+  explainroo_version TEXT,
+  log_path           TEXT,
+  log_truncated      INTEGER NOT NULL DEFAULT 0,
+  summary            TEXT
+);
+CREATE INDEX idx_runs_project_stage ON runs(project_id, stage, started_at DESC);
+
+CREATE TABLE run_verifications (
+  id         INTEGER PRIMARY KEY,
+  run_id     INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  check_name TEXT NOT NULL,
+  passed     INTEGER NOT NULL,
+  detail     TEXT
+);
+
+CREATE TABLE run_outputs (
+  id         INTEGER PRIMARY KEY,
+  run_id     INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  rel_path   TEXT NOT NULL,
+  size_bytes INTEGER,
+  mtime      TEXT
+);
+
+CREATE TABLE batches (
+  id          TEXT PRIMARY KEY,
+  project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  stages_json TEXT NOT NULL,                  -- the stages the owner selected
+  status      TEXT NOT NULL CHECK (status IN ('running','paused','halted','completed','cancelled')),
+  started_at  TEXT NOT NULL,
+  finished_at TEXT
+);
+
+CREATE TABLE batch_decisions (
+  id         INTEGER PRIMARY KEY,
+  batch_id   TEXT NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+  run_id     INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  decision   TEXT NOT NULL CHECK (decision IN ('continue','stop','retry')),
+  decided_at TEXT NOT NULL
+);
+
+CREATE TABLE file_backups (
+  id          INTEGER PRIMARY KEY,
+  project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  rel_path    TEXT NOT NULL,
+  backup_path TEXT NOT NULL,
+  reason      TEXT NOT NULL,                  -- 'save', 'restore'
+  created_at  TEXT NOT NULL
+);
+```
+Stage status in the UI = latest `runs` row per (project, stage). Migrations are numbered SQL files applied in order using `user_version`. Settings keys: `explainroo_dir`, `node_path`, `ffmpeg_path`, `ffprobe_path`, `default_project_dir`, `editor_command`, `theme`, `block_paid_voice`, `backup_keep_count`, `log_max_mb`, `sidebar_collapsed`.
+
+---
+
+## 7. Backend layout (Rust)
+```
+src-tauri/
+  Cargo.toml  tauri.conf.json  capabilities/default.json
+  migrations/0001_init.sql
+  resources/stages.json
+  src/
+    main.rs  lib.rs  state.rs  error.rs
+    commands/   environment.rs projects.rs production.rs files.rs assets.rs settings.rs
+    services/
+      environment/  locate.rs doctor.rs
+      projects/     scan.rs import.rs metadata.rs status.rs
+      stages/       definitions.rs preflight.rs cost_gate.rs
+      runner/       spawn.rs stream.rs cancel.rs mutex.rs
+      verify/       rules.rs history.rs media.rs
+      files/        sandbox.rs backup.rs
+      assets/       list.rs probe.rs
+    db/             mod.rs migrate.rs repo_*.rs
+    logs.rs
+```
+Dependencies (proposed, minimal): tauri 2, serde/serde_json, rusqlite (bundled), tokio (process, io, sync, time), thiserror, anyhow (internal), chrono, libc (killpg), walkdir, sha2. Nothing else without discussion.
+
+Commands (all typed, camelCase in TS): `get_environment`, `run_diagnostics`, `get_settings`, `set_setting`, `list_scan_roots`, `add_scan_root`, `scan_roots`, `import_projects`, `list_projects`, `get_project`, `open_project_folder`, `open_project_in_editor`, `start_stage`, `cancel_run`, `list_runs`, `read_run_log`, `list_dir`, `read_file`, `save_file`, `list_backups`, `restore_backup`, `probe_media`. Events (Channel): `run-output {runId, stream, text}`, `run-state {runId, status, exitCode?}`.
+
+## 8. Frontend layout (React + TS)
+```
+src/
+  main.tsx  App.tsx  router.tsx
+  lib/ api.ts (typed invoke wrappers) types.ts events.ts format.ts
+  components/ui/ Button Card Badge Dialog Toast Tabs Spinner EmptyState StatusDot
+  components/layout/ Sidebar AppShell TopBar
+  features/
+    dashboard/  DashboardPage StatCards ProjectCard EnvironmentPanel RecentActivity
+    projects/   ProjectsPage ProjectDetail ImportDialog NewProjectDialog
+    production/ ProductionPage StageCard StageTimeline ModeToggle RunConfirmDialog
+    console/    ConsolePanel useRunStream
+    files/      FileTree EditorPane (textarea first, Monaco lazy later) BackupList
+    assets/     AssetGrid AssetViewer
+    preview/    VideoPlayer OutputInfo
+    settings/   SettingsPage DiagnosticsPage
+  styles/ index.css (Tailwind, dark default via class strategy)
+```
+State: React state + a small store (Zustand only if needed). No router/state libraries beyond what is necessary.
+
+## 9. Security
+- Tauri capabilities minimal; no shell or fs plugin exposed to the webview.
+- All path arguments are canonicalized and must lie inside a registered project directory (or an explicitly chosen directory for import). `..` and symlink escapes are rejected.
+- Only the runner can start processes, only from `stages.json` templates, with argv arrays. No generic command endpoint.
+- External opens use `xdg-open <path>` and the configured editor command via argv, never a shell string.
+- Media preview uses Tauri's asset protocol with the scope limited to registered project paths.
+
+## 10. File editing safety
+Save = (1) re-stat and compare mtime/size to what the editor loaded; if changed externally (VS Code), prompt "overwrite / reload / save as"; (2) copy the current file to `backups/...`; (3) write to a temp file in the same directory and rename. JSON files are validated before save. `video.json` is the only file Studio may also change through `explainroo set` (never by hand-patching). Nothing is deleted.
+
+## 11. MVP scope
+
+IN: environment detection and diagnostics (doctor); project scan/import from any folder; project list and detail; open in file manager / VS Code; create via `init`; guided stages (estimate, voice, check, sheet, still, render, verify) with live console, cancel, per-project mutex, verified results and SQLite history; automatic mode (explicit stage selection, stop on first non-success); file browser with backed-up editing for script.md, scenes.js, video.json; asset browser with previews and missing-asset hints; video info and playback with external fallback; settings; dark/light; toasts; shortcuts.
+
+OUT (later): image, clip, capture, package, share, publish, connect, services, preview, export, `--size`/`--lang`/`--platform` variants, folder rename/move, duplicate (scheduled after the core), Monaco, templates, analytics, scheduling, batch ops, branding presets.
+
+## 12. Milestones
+
+**Phase 2 Foundation**
+- M2.1 Install the Tauri 2 Linux system packages (list taken from the official Tauri prerequisites page; availability on Ubuntu 26.04 is checked by an apt simulation first). Scaffold `explainroo-studio` with create-tauri-app (React + TypeScript, npm). Initialize git, place the two docs under `docs/`, run the stock template and see the window. No Tailwind, SQLite or custom code in this milestone.
+- M2.2 App shell: sidebar, routes, theme, toasts, empty pages.
+- M2.3 SQLite, migrations, settings read/write, app data dir.
+
+**Phase 3 Projects (read-only first)**
+- M3.1 Scan roots, scan, import, list.
+- M3.2 Project detail (metadata from video.json, derived status), open folder/editor, archive, display rename.
+
+**Phase 4 Integration**
+- M4.1 Runner core, tested on harmless commands (`sleep`, `echo`): streaming, process group, cancel, mutex.
+- M4.2 Environment locator, `doctor --json` integration, version check, Diagnostics page.
+- M4.3 Stage definitions, verification engine, cost gate (unit tests with fixtures copied from real output).
+- M4.4 Console UI with live log, copy/save/clear.
+- M4.5 Create project via `init` (test in a scratch directory).
+
+**Phase 5 Production** (throwaway test project only; never an episode)
+- M5.1 Estimate and Voice. M5.2 Check. M5.3 Sheet and Stills. M5.4 Render and Verify. M5.5 Automatic mode.
+
+**Phase 6** File browser/editor/backups; asset manager. **Phase 7** Video preview and review. **Phase 8** Tests, packaging (.deb/AppImage), docs.
+
+## 13. Spikes (small experiments that answer open questions)
+- S1 DONE (partial): `doctor --json` works under a minimal environment (F21). Still to prove: an actual `render` under the same environment (M5.4).
+- S2 (M5.1): what `--json` prints during a run; whether progress still appears.
+- S3 (M5.4): SIGINT on a real render; check for orphan Chrome/ffmpeg.
+- S4 (M2.x, early): can WebKitGTK play the MP4 produced by Explainroo? Check codecs with `ffprobe` and test an `<video>` element; fall back to "open externally".
+
+## 14. Risks (ranked)
+1. Accidental spending on paid voices (cost gate, default block).
+2. Orphan Chrome/ffmpeg after cancel (process groups, S3).
+3. Concurrent runs from outside Studio (documented limitation).
+4. GUI launched without nvm PATH (absolute paths, S1).
+5. False success (verification rules, hash cross-check).
+6. Explainroo update changes output names/flags (version pin, data-driven stages, `unverified` status).
+7. Projects with external relative references (detection, warnings).
+8. WebKitGTK video codecs (S4).
+9. Estimate error: the sample estimate was ~2.3% off the actual length; do not present estimates as exact.
+
+## 15. Owner decisions (2026-11-17)
+- Q1 Status model: separate lifecycle (active, archived) from production status (not started, running, completed, failed, cancelled, review required). A failed run never marks the project itself as errored. Claude added "in progress" (section 5), pending owner confirmation.
+- Q2 Backups, logs and execution history live in Studio's app data directory. APPROVED.
+- Q3 Rename changes the display name only, never the directory. APPROVED.
+- Q4 Paid voices blocked by default; explicit opt-in before anything that could incur charges; cost implications shown before execution. APPROVED.
+- Q5 Default variants only in the MVP. APPROVED.
+- Q6 Studio repo: `~/Projects/AI-Video-Projects/explainroo-studio`, completely separate from the Explainroo repo. APPROVED.
+- Q7 Automatic mode: selected stages in dependency order; stop on verification failure or `check` findings; findings are distinguished from execution errors and the owner decides explicitly whether to continue; nothing failed or gated is ever silently skipped. APPROVED (see 4.10).
+
+Original questions, for reference:
+Q1 Definitions: Active = not archived; Completed = verified final render; Error = latest run failed. Acceptable?
+Q2 Backups and logs in the app data directory rather than inside projects. OK?
+Q3 Rename = display name only for now. OK?
+Q4 Paid voices blocked by default with an opt-in setting. OK?
+Q5 MVP runs default-variant stages only (no size/lang/platform). OK?
+Q6 Studio repo location `~/Projects/AI-Video-Projects/explainroo-studio`. OK?
+Q7 Automatic mode runs only the stages you tick, in the fixed order, stops at the first non-`succeeded` stage (including `findings` from check). OK?
