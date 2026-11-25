@@ -1,6 +1,6 @@
 # Explainroo Studio: Implementation Progress (restore point)
 
-Last updated: 2026-11-24, M2.1 verified. Paste this file plus `ARCHITECTURE.md` into a new Claude conversation to continue.
+Last updated: 2026-11-25, M2.2 verified. Paste this file plus `ARCHITECTURE.md` into a new Claude conversation to continue.
 
 ## Working agreement (summary of the master brief)
 - Claude advises and writes code; the owner runs every command and reports real output. Never fabricate output or claim anything was compiled or tested.
