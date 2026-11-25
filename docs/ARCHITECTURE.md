@@ -391,3 +391,16 @@ Q4 Paid voices blocked by default with an opt-in setting. OK?
 Q5 MVP runs default-variant stages only (no size/lang/platform). OK?
 Q6 Studio repo location `~/Projects/AI-Video-Projects/explainroo-studio`. OK?
 Q7 Automatic mode runs only the stages you tick, in the fixed order, stops at the first non-`succeeded` stage (including `findings` from check). OK?
+
+## Addendum: M3.1 as implemented (2026-11-25)
+
+- **Depth:** the scan root is depth 0; each path component below it adds 1. Maximum depth is 8: a folder at depth 8 is inspected for `video.json` but its children are not entered. Folders skipped for depth are counted and shown.
+- **Candidates:** a folder containing a regular `video.json` file. The scanner does not descend into a candidate. It skips symlinks (counted), hidden folders and folders named `node_modules`, `.git`, `build`, `out`, `history`. Caps: 100,000 folders visited, 5,000 candidates, `video.json` read only up to 1 MiB.
+- **Templates:** a project is a template if any folder in its canonical path is named exactly `_template` (same rule in scan and import). Bulk select excludes templates; individual selection is allowed.
+- **Scanning writes nothing**, not even to the database. Candidates exist only in memory; registered projects exist only in the database.
+- **Import** re-validates every path in Rust (absolute, real folder, regular `video.json`), canonicalizes it, and inserts with `ON CONFLICT(path) DO NOTHING`. Nothing in a project folder is touched.
+- **Schema:** migration 2 adds `scan_roots` and `projects` (with an extra `is_template` column). There is no foreign key between them, so removing a scan root never affects registered projects.
+- **Folder pickers run in Rust** (`tauri-plugin-dialog`); the UI cannot supply a path to register. No capability change was needed.
+- **Default display name** is the folder name; the `video.json` `title` is cached separately in `video_title`. The title key is `title` (confirmed).
+- **Correction to F15:** the survey on 2026-11-25 finds 25 `video.json` files under `videos/` (23 projects and 2 templates), deepest at depth 7 by the rule above. The earlier count of 18 is superseded.
+- The `missing` flag exists in the schema but is not updated until M3.2.

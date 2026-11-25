@@ -32,6 +32,26 @@ const MIGRATIONS: &[&str] = &[
         value      TEXT NOT NULL,
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );",
+    // Migration 2: scan roots and registered projects.
+    // No foreign key links projects to scan_roots, so removing a root can never touch a project.
+    "CREATE TABLE scan_roots (
+        id       INTEGER PRIMARY KEY,
+        path     TEXT NOT NULL UNIQUE,
+        added_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE projects (
+        id              INTEGER PRIMARY KEY,
+        path            TEXT NOT NULL UNIQUE,
+        display_name    TEXT NOT NULL,
+        video_title     TEXT,
+        description     TEXT,
+        archived        INTEGER NOT NULL DEFAULT 0,
+        missing         INTEGER NOT NULL DEFAULT 0,
+        is_template     INTEGER NOT NULL DEFAULT 0,
+        added_at        TEXT NOT NULL DEFAULT (datetime('now')),
+        last_opened_at  TEXT,
+        last_scanned_at TEXT
+    );",
 ];
 
 /// Only these settings may be written from the UI.
@@ -83,7 +103,7 @@ impl Db {
         &self.path
     }
 
-    fn lock(&self) -> Result<MutexGuard<'_, Connection>, AppError> {
+    pub(crate) fn lock(&self) -> Result<MutexGuard<'_, Connection>, AppError> {
         self.conn.lock().map_err(|_| AppError::Lock)
     }
 
