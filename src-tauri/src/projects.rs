@@ -1,10 +1,13 @@
 use crate::db::{AppError, Db};
+use crate::detail;
 use crate::scan;
 use rusqlite::params;
 use serde::Serialize;
 use std::{collections::HashSet, path::Path};
 
 const MAX_IMPORT_BATCH: usize = 5_000;
+const MAX_NAME_CHARS: usize = 200;
+const MAX_DESCRIPTION_CHARS: usize = 2_000;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +45,23 @@ pub struct ImportOutcome {
     pub path: String,
     pub status: ImportStatus,
     pub message: Option<String>,
+}
+
+const PROJECT_COLUMNS: &str =
+    "id, path, display_name, video_title, description, archived, missing, is_template, added_at";
+
+fn map_project(r: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
+    Ok(Project {
+        id: r.get(0)?,
+        path: r.get(1)?,
+        display_name: r.get(2)?,
+        video_title: r.get(3)?,
+        description: r.get(4)?,
+        archived: r.get::<_, i64>(5)? != 0,
+        missing: r.get::<_, i64>(6)? != 0,
+        is_template: r.get::<_, i64>(7)? != 0,
+        added_at: r.get(8)?,
+    })
 }
 
 impl Db {
@@ -166,29 +186,101 @@ impl Db {
         Ok(outcomes)
     }
 
+    /// Lists all projects (archived included; the UI filters). Also refreshes the `missing` flag
+    /// from a read-only check of the file system.
     pub fn list_projects(&self) -> Result<Vec<Project>, AppError> {
         let conn = self.lock()?;
-        let mut stmt = conn.prepare(
-            "SELECT id, path, display_name, video_title, description, archived, missing, is_template, added_at
-             FROM projects ORDER BY lower(display_name), path",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok(Project {
-                id: r.get(0)?,
-                path: r.get(1)?,
-                display_name: r.get(2)?,
-                video_title: r.get(3)?,
-                description: r.get(4)?,
-                archived: r.get::<_, i64>(5)? != 0,
-                missing: r.get::<_, i64>(6)? != 0,
-                is_template: r.get::<_, i64>(7)? != 0,
-                added_at: r.get(8)?,
-            })
-        })?;
         let mut projects = Vec::new();
-        for row in rows {
-            projects.push(row?);
+        {
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {PROJECT_COLUMNS} FROM projects ORDER BY lower(display_name), path"
+            ))?;
+            let rows = stmt.query_map([], map_project)?;
+            for row in rows {
+                projects.push(row?);
+            }
+        }
+        for p in &mut projects {
+            let missing = !detail::is_available(Path::new(&p.path));
+            if missing != p.missing {
+                conn.execute(
+                    "UPDATE projects SET missing = ?1 WHERE id = ?2",
+                    params![missing as i64, p.id],
+                )?;
+                p.missing = missing;
+            }
         }
         Ok(projects)
+    }
+
+    pub fn get_project(&self, id: i64) -> Result<Project, AppError> {
+        let conn = self.lock()?;
+        let found = conn.query_row(
+            &format!("SELECT {PROJECT_COLUMNS} FROM projects WHERE id = ?1"),
+            params![id],
+            map_project,
+        );
+        match found {
+            Ok(p) => Ok(p),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Err(AppError::Invalid("project not found".to_string())),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Display name only. The folder on disk is never renamed.
+    pub fn rename_project(&self, id: i64, name: &str) -> Result<Project, AppError> {
+        let name = name.trim();
+        let chars = name.chars().count();
+        if chars == 0 || chars > MAX_NAME_CHARS {
+            return Err(AppError::Invalid(format!("name must be 1 to {MAX_NAME_CHARS} characters")));
+        }
+        if name.chars().any(|c| c.is_control()) {
+            return Err(AppError::Invalid("name cannot contain control characters".to_string()));
+        }
+        {
+            let conn = self.lock()?;
+            let changed = conn.execute(
+                "UPDATE projects SET display_name = ?1 WHERE id = ?2",
+                params![name, id],
+            )?;
+            if changed == 0 {
+                return Err(AppError::Invalid("project not found".to_string()));
+            }
+        }
+        self.get_project(id)
+    }
+
+    /// Archive is a flag only. Nothing is deleted.
+    pub fn set_archived(&self, id: i64, archived: bool) -> Result<Project, AppError> {
+        {
+            let conn = self.lock()?;
+            let changed = conn.execute(
+                "UPDATE projects SET archived = ?1 WHERE id = ?2",
+                params![archived as i64, id],
+            )?;
+            if changed == 0 {
+                return Err(AppError::Invalid("project not found".to_string()));
+            }
+        }
+        self.get_project(id)
+    }
+
+    pub fn set_description(&self, id: i64, text: &str) -> Result<Project, AppError> {
+        let text = text.trim();
+        if text.chars().count() > MAX_DESCRIPTION_CHARS {
+            return Err(AppError::Invalid(format!("note must be at most {MAX_DESCRIPTION_CHARS} characters")));
+        }
+        let value: Option<&str> = if text.is_empty() { None } else { Some(text) };
+        {
+            let conn = self.lock()?;
+            let changed = conn.execute(
+                "UPDATE projects SET description = ?1 WHERE id = ?2",
+                params![value, id],
+            )?;
+            if changed == 0 {
+                return Err(AppError::Invalid("project not found".to_string()));
+            }
+        }
+        self.get_project(id)
     }
 }

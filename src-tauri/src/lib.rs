@@ -1,20 +1,30 @@
 mod db;
+mod detail;
 mod projects;
 mod scan;
 
 use db::{AppError, Db};
+use detail::Detail;
 use projects::{ImportOutcome, Project, ScanRoot};
 use scan::ScanResult;
 use serde::Serialize;
 use std::collections::HashMap;
 use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DbInfo {
     path: String,
     schema_version: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectDetail {
+    project: Project,
+    detail: Detail,
 }
 
 #[tauri::command]
@@ -98,6 +108,43 @@ fn list_projects(db: State<'_, Db>) -> Result<Vec<Project>, AppError> {
     db.list_projects()
 }
 
+/// Read-only: existence checks plus a size-capped read of video.json.
+#[tauri::command]
+fn get_project_detail(db: State<'_, Db>, id: i64) -> Result<ProjectDetail, AppError> {
+    let project = db.get_project(id)?;
+    let detail = detail::read_detail(std::path::Path::new(&project.path));
+    Ok(ProjectDetail { project, detail })
+}
+
+/// Changes the display name stored in Studio's database only. The folder is never renamed.
+#[tauri::command]
+fn rename_project(db: State<'_, Db>, id: i64, name: String) -> Result<Project, AppError> {
+    db.rename_project(id, &name)
+}
+
+#[tauri::command]
+fn set_project_archived(db: State<'_, Db>, id: i64, archived: bool) -> Result<Project, AppError> {
+    db.set_archived(id, archived)
+}
+
+#[tauri::command]
+fn set_project_description(db: State<'_, Db>, id: i64, text: String) -> Result<Project, AppError> {
+    db.set_description(id, &text)
+}
+
+/// Opens the project folder in the file manager. The path comes from the database by id,
+/// never from the UI, and the folder must still exist.
+#[tauri::command]
+fn open_project_folder(app: tauri::AppHandle, db: State<'_, Db>, id: i64) -> Result<(), AppError> {
+    let project = db.get_project(id)?;
+    if !detail::is_available(std::path::Path::new(&project.path)) {
+        return Err(AppError::Invalid("the project folder is missing".to_string()));
+    }
+    app.opener()
+        .open_path(project.path, None::<&str>)
+        .map_err(|e| AppError::Invalid(format!("could not open the folder: {e}")))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -119,7 +166,12 @@ pub fn run() {
             scan_roots,
             import_projects,
             add_single_project,
-            list_projects
+            list_projects,
+            get_project_detail,
+            rename_project,
+            set_project_archived,
+            set_project_description,
+            open_project_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { FolderPlus } from "lucide-react";
 import { addSingleProject, errorMessage, listProjects, type Project } from "../api";
 import { useToast } from "../toast";
@@ -11,6 +12,7 @@ export default function Projects() {
   const [tab, setTab] = useState<Tab>("registered");
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [showArchived, setShowArchived] = useState(false);
 
   useEffect(() => {
     listProjects()
@@ -30,6 +32,9 @@ export default function Projects() {
       .catch((e) => push("error", errorMessage(e)));
   };
 
+  const archivedCount = projects ? projects.filter((p) => p.archived).length : 0;
+  const visible = projects ? projects.filter((p) => showArchived || !p.archived) : null;
+
   const tabBtn = (t: Tab, label: string) => (
     <button
       onClick={() => setTab(t)}
@@ -45,40 +50,48 @@ export default function Projects() {
     <div>
       <h1 className="text-xl font-semibold">Projects</h1>
       <div className="mt-4 flex gap-1 border-b border-zinc-200 dark:border-zinc-800">
-        {tabBtn("registered", `Registered${projects ? ` (${projects.length})` : ""}`)}
+        {tabBtn("registered", `Registered${visible ? ` (${visible.length})` : ""}`)}
         {tabBtn("scan", "Scan")}
       </div>
 
       <div className={tab === "registered" ? "mt-4" : "hidden"}>
-        <button
-          onClick={addOne}
-          className="flex items-center gap-2 rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-        >
-          <FolderPlus size={16} /> Add one project…
-        </button>
-        {projects && projects.length === 0 && (
+        <div className="flex items-center gap-4">
+          <button
+            onClick={addOne}
+            className="flex items-center gap-2 rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+          >
+            <FolderPlus size={16} /> Add one project…
+          </button>
+          <label className="flex items-center gap-2 text-sm text-zinc-600 dark:text-zinc-400">
+            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
+            Show archived ({archivedCount})
+          </label>
+        </div>
+        {visible && visible.length === 0 && (
           <p className="mt-4 text-sm text-zinc-500">
-            No registered projects yet. Use the Scan tab to find projects, or add one folder directly.
+            No projects to show. Use the Scan tab to find projects, or add one folder directly.
           </p>
         )}
-        {projects && projects.length > 0 && (
+        {visible && visible.length > 0 && (
           <table className="mt-4 w-full text-left text-sm">
             <thead className="text-xs text-zinc-500">
               <tr>
-                <th className="py-1">Name</th>
-                <th className="py-1">Video title</th>
+                <th className="py-1 pr-4">Name</th>
+                <th className="py-1 pr-4">Video title</th>
                 <th className="py-1">Flags</th>
               </tr>
             </thead>
             <tbody>
-              {projects.map((p) => (
+              {visible.map((p) => (
                 <tr key={p.id} className="border-t border-zinc-200 align-top dark:border-zinc-800">
-                  <td className="py-1.5">
-                    <div className="font-medium">{p.displayName}</div>
+                  <td className="py-1.5 pr-4">
+                    <Link to={`/projects/${p.id}`} className="font-medium hover:underline">
+                      {p.displayName}
+                    </Link>
                     <div className="break-all text-xs text-zinc-500">{p.path}</div>
                   </td>
-                  <td className="py-1.5">{p.videoTitle ?? <span className="text-zinc-500">(no title)</span>}</td>
-                  <td className="py-1.5 space-x-1">
+                  <td className="py-1.5 pr-4">{p.videoTitle ?? <span className="text-zinc-500">(no title)</span>}</td>
+                  <td className="space-x-1 py-1.5">
                     {p.isTemplate && <Badge text="Template" tone="amber" />}
                     {p.archived && <Badge text="Archived" tone="zinc" />}
                     {p.missing && <Badge text="Missing" tone="red" />}

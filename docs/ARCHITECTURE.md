@@ -404,3 +404,14 @@ Q7 Automatic mode runs only the stages you tick, in the fixed order, stops at th
 - **Default display name** is the folder name; the `video.json` `title` is cached separately in `video_title`. The title key is `title` (confirmed).
 - **Correction to F15:** the survey on 2026-11-25 finds 25 `video.json` files under `videos/` (23 projects and 2 templates), deepest at depth 7 by the rule above. The earlier count of 18 is superseded.
 - The `missing` flag exists in the schema but is not updated until M3.2.
+
+## Addendum: M3.2 as implemented, and manual use (2026-11-28)
+
+- **Detail page** reads only existence of `video.json`, `script.md`, `scenes.js`, `post.json`, `assets/`, `build/`, `out/`, `history/` and a size-capped (1 MiB) parse of `video.json`. The paid-voice line is a hint from `video.json` (providers elevenlabs and cartesia, including `languages.*.voice`); the real check is `voice --estimate`.
+- **Rename** changes `display_name` in Studio's database only. **Archive** is a flag. The **note** lives in Studio's database. Nothing is written into a project folder.
+- **`missing`** is refreshed on every project list from a read-only check (folder exists, regular `video.json`).
+- **Production status** is "Not started" whenever Studio has no runs. It does not infer status from files.
+- **Owner works manually with Explainroo in parallel** (owner statement 2026-11-28; observed edits and renders in a project that is not registered in Studio). Consequences:
+  1. Studio's per-project mutex cannot see manual CLI runs. Before any run (M4/M5), preflight must also look for a running `explainroo` or headless Chrome process that uses the same project and warn or refuse.
+  2. "Completed" must use `explainroo history --json` (render hashes and verify results), so manual renders count. "Not started" is only correct for projects with no Studio runs and no manual renders; this must be reconciled in M5.
+  3. Project folders can change under Studio at any time; Studio must re-read before acting and never cache file contents as truth.

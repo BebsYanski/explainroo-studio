@@ -71,3 +71,37 @@ export function errorMessage(e: unknown): string {
   if (e instanceof Error) return e.message;
   return "Unknown error";
 }
+
+// ---- M3.2: project detail ----
+export interface FileCheck {
+  name: string;
+  expected: "file" | "folder";
+  present: boolean;
+}
+export type PaidVoice = "no" | "yes" | "unknown";
+export interface VideoSummary {
+  title: string | null;
+  size: string | null;
+  language: string | null;
+  voice: string | null;
+  theme: string | null;
+  paidVoice: PaidVoice;
+}
+export interface DetailInfo {
+  available: boolean;
+  files: FileCheck[];
+  video: VideoSummary | null;
+  videoError: string | null;
+}
+export interface ProjectDetail {
+  project: Project;
+  detail: DetailInfo;
+}
+
+export const getProjectDetail = (id: number) => invoke<ProjectDetail>("get_project_detail", { id });
+export const renameProject = (id: number, name: string) => invoke<Project>("rename_project", { id, name });
+export const setProjectArchived = (id: number, archived: boolean) =>
+  invoke<Project>("set_project_archived", { id, archived });
+export const setProjectDescription = (id: number, text: string) =>
+  invoke<Project>("set_project_description", { id, text });
+export const openProjectFolder = (id: number) => invoke<void>("open_project_folder", { id });

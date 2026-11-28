@@ -175,7 +175,7 @@ export default function ScanPanel({ onChanged }: { onChanged: () => void }) {
                 <th className="w-8 py-1"></th>
                 <th className="py-1">Folder</th>
                 <th className="py-1">Title</th>
-                <th className="py-1">Depth</th>
+                <th className="py-1 pr-6">Depth</th>
                 <th className="py-1">Status</th>
               </tr>
             </thead>
@@ -199,7 +199,7 @@ export default function ScanPanel({ onChanged }: { onChanged: () => void }) {
                     {c.title ?? <span className="text-zinc-500">(no title)</span>}
                     {c.error && <div className="text-xs text-red-600 dark:text-red-400">{c.error}</div>}
                   </td>
-                  <td className="py-1.5">{c.depth}</td>
+                  <td className="py-1.5 pr-6">{c.depth}</td>
                   <td className="py-1.5 space-x-1">
                     {c.registered && <Badge text="Registered" tone="green" />}
                     {c.isTemplate && <Badge text="Template" tone="amber" />}
