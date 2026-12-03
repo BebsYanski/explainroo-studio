@@ -2,7 +2,7 @@
 //! Nothing is estimated or invented: values Studio cannot know yet are reported as untracked.
 
 use crate::db::{AppError, Db};
-use crate::projects::{PROJECT_COLUMNS, Project};
+use crate::services::projects::{PROJECT_COLUMNS, Project};
 use serde::Serialize;
 use std::{fs, path::Path};
 

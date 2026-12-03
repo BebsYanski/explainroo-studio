@@ -1,6 +1,6 @@
 use crate::db::{AppError, Db};
-use crate::detail;
-use crate::scan;
+pub mod detail;
+pub mod scan;
 use rusqlite::params;
 use serde::Serialize;
 use std::{collections::HashSet, path::Path};
