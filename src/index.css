@@ -1,2 +1,127 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Design tokens. Components use only these semantic names (bg-surface, text-muted, border-line...),
+ * never raw palette colours, so both themes stay consistent. Dark is the default theme.
+ */
+@theme {
+  --color-canvas: var(--c-canvas);
+  --color-surface: var(--c-surface);
+  --color-raised: var(--c-raised);
+  --color-hover: var(--c-hover);
+  --color-line: var(--c-line);
+  --color-line-strong: var(--c-line-strong);
+  --color-fg: var(--c-fg);
+  --color-muted: var(--c-muted);
+  --color-subtle: var(--c-subtle);
+  --color-accent: var(--c-accent);
+  --color-accent-hover: var(--c-accent-hover);
+  --color-accent-fg: var(--c-accent-fg);
+  --color-accent-soft: var(--c-accent-soft);
+  --color-success: var(--c-success);
+  --color-success-soft: var(--c-success-soft);
+  --color-warning: var(--c-warning);
+  --color-warning-soft: var(--c-warning-soft);
+  --color-danger: var(--c-danger);
+  --color-danger-soft: var(--c-danger-soft);
+  --color-info: var(--c-info);
+  --color-info-soft: var(--c-info-soft);
+  --color-focus: var(--c-focus);
+
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Cantarell", "Ubuntu", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", "Cascadia Code", "Ubuntu Mono", monospace;
+
+  --radius-card: 0.75rem;
+  --shadow-overlay: 0 20px 50px -12px rgb(0 0 0 / 0.45);
+  --animate-fade-in: fade-in 120ms ease-out;
+  --animate-pop-in: pop-in 140ms ease-out;
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes pop-in {
+    from { opacity: 0; transform: translateY(4px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+:root {
+  color-scheme: light;
+  --c-canvas: #f6f7f9;
+  --c-surface: #ffffff;
+  --c-raised: #ffffff;
+  --c-hover: #eef0f3;
+  --c-line: #e3e6eb;
+  --c-line-strong: #cfd4dc;
+  --c-fg: #161a22;
+  --c-muted: #5b6475;
+  --c-subtle: #7d8597;
+  --c-accent: #b4561f;
+  --c-accent-hover: #9c4818;
+  --c-accent-fg: #ffffff;
+  --c-accent-soft: #fbeee5;
+  --c-success: #11795a;
+  --c-success-soft: #e3f5ee;
+  --c-warning: #94600a;
+  --c-warning-soft: #fcf2dc;
+  --c-danger: #be2f3b;
+  --c-danger-soft: #fdeaec;
+  --c-info: #2a62b8;
+  --c-info-soft: #e7effb;
+  --c-focus: #d0732f;
+}
+
+.dark {
+  color-scheme: dark;
+  --c-canvas: #0d0f14;
+  --c-surface: #14171e;
+  --c-raised: #1a1e27;
+  --c-hover: #222733;
+  --c-line: #262b36;
+  --c-line-strong: #343a48;
+  --c-fg: #e7e9ee;
+  --c-muted: #9ba3b4;
+  --c-subtle: #737b8d;
+  --c-accent: #e38a4e;
+  --c-accent-hover: #ee9b62;
+  --c-accent-fg: #1a0f08;
+  --c-accent-soft: #2e1e14;
+  --c-success: #4cc79a;
+  --c-success-soft: #12261f;
+  --c-warning: #e7b14c;
+  --c-warning-soft: #2a2213;
+  --c-danger: #f0717b;
+  --c-danger-soft: #2d1619;
+  --c-info: #74a7f0;
+  --c-info-soft: #152238;
+  --c-focus: #e38a4e;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-canvas font-sans text-fg antialiased;
+    font-size: 14px;
+  }
+  :focus-visible {
+    outline: 2px solid var(--c-focus);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--c-accent-soft);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 1ms !important;
+      transition-duration: 1ms !important;
+    }
+  }
+}

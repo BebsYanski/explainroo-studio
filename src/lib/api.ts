@@ -19,7 +19,18 @@ export interface Project {
   missing: boolean;
   isTemplate: boolean;
   addedAt: string;
+  lastOpenedAt: string | null;
+  /** Derived in Rust from Studio's runs; separate from the lifecycle (archived flag). */
+  production: ProductionStatus;
 }
+export type ProductionStatus =
+  | "notStarted"
+  | "inProgress"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "reviewRequired";
 export interface Candidate {
   path: string;
   rootPath: string;
@@ -105,3 +116,29 @@ export const setProjectArchived = (id: number, archived: boolean) =>
 export const setProjectDescription = (id: number, text: string) =>
   invoke<Project>("set_project_description", { id, text });
 export const openProjectFolder = (id: number) => invoke<void>("open_project_folder", { id });
+
+// ---- M3.4: dashboard ----
+export interface ProjectCounts {
+  total: number;
+  active: number;
+  archived: number;
+  missing: number;
+  templates: number;
+}
+export type ExplainrooState = "notConfigured" | "folderMissing" | "notExplainroo" | "found";
+export interface ExplainrooStatus {
+  path: string | null;
+  state: ExplainrooState;
+  version: string | null;
+  detail: string | null;
+}
+export interface Dashboard {
+  counts: ProjectCounts;
+  recentlyOpened: Project[];
+  recentlyAdded: Project[];
+  scanRootCount: number;
+  explainroo: ExplainrooStatus;
+  production: { tracked: boolean; runsRecorded: number };
+}
+export const getDashboard = () => invoke<Dashboard>("get_dashboard");
+export const markProjectOpened = (id: number) => invoke<void>("mark_project_opened", { id });

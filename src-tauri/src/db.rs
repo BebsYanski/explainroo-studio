@@ -55,8 +55,17 @@ const MIGRATIONS: &[&str] = &[
 ];
 
 /// Only these settings may be written from the UI.
-const ALLOWED_KEYS: &[&str] = &["explainroo_path"];
+const ALLOWED_KEYS: &[&str] = &["explainroo_path", "theme", "sidebar_collapsed"];
 const MAX_VALUE_LEN: usize = 4096;
+
+/// Keys with a closed set of values are validated here, not trusted from the UI.
+fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
+    match key {
+        "theme" => Some(&["dark", "light", "system"]),
+        "sidebar_collapsed" => Some(&["true", "false"]),
+        _ => None,
+    }
+}
 
 pub struct Db {
     conn: Mutex<Connection>,
@@ -127,6 +136,11 @@ impl Db {
     pub fn set_setting(&self, key: &str, value: &str) -> Result<(), AppError> {
         if !ALLOWED_KEYS.contains(&key) {
             return Err(AppError::Invalid(format!("unknown setting: {key}")));
+        }
+        if let Some(values) = allowed_values(key)
+            && !values.contains(&value)
+        {
+            return Err(AppError::Invalid(format!("invalid value for {key}")));
         }
         if value.len() > MAX_VALUE_LEN {
             return Err(AppError::Invalid("setting value is too long".to_string()));
@@ -232,6 +246,18 @@ mod tests {
         let all = db.all_settings().unwrap();
         assert_eq!(all.len(), 1);
         assert_eq!(all["explainroo_path"], "two");
+    }
+
+    #[test]
+    fn ui_preferences_accept_only_known_values() {
+        let (_dir, db) = fresh();
+        db.set_setting("theme", "dark").unwrap();
+        db.set_setting("sidebar_collapsed", "true").unwrap();
+        assert!(db.set_setting("theme", "neon").is_err());
+        assert!(db.set_setting("sidebar_collapsed", "yes").is_err());
+        let all = db.all_settings().unwrap();
+        assert_eq!(all["theme"], "dark");
+        assert_eq!(all["sidebar_collapsed"], "true");
     }
 
     #[test]

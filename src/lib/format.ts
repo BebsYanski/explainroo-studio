@@ -1,0 +1,40 @@
+/** SQLite `datetime('now')` values are UTC without a zone marker: "2026-11-25 10:00:00[.123]". */
+export function parseDbTime(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const d = new Date(value.replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? "" : "Z"));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+const units: [Intl.RelativeTimeFormatUnit, number][] = [
+  ["year", 365 * 24 * 3600],
+  ["month", 30 * 24 * 3600],
+  ["week", 7 * 24 * 3600],
+  ["day", 24 * 3600],
+  ["hour", 3600],
+  ["minute", 60],
+];
+
+/** "3 days ago", "just now". Returns "unknown" for unparseable input; never guesses. */
+export function relativeTime(value: string | null | undefined, now: Date = new Date()): string {
+  const d = parseDbTime(value);
+  if (!d) return "unknown";
+  const seconds = Math.round((d.getTime() - now.getTime()) / 1000);
+  const abs = Math.abs(seconds);
+  if (abs < 45) return "just now";
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  for (const [unit, size] of units) {
+    if (abs >= size) return rtf.format(Math.round(seconds / size), unit);
+  }
+  return rtf.format(Math.round(seconds / 60), "minute");
+}
+
+export function absoluteTime(value: string | null | undefined): string {
+  const d = parseDbTime(value);
+  return d ? d.toLocaleString() : "unknown";
+}
+
+/** Last path component, for compact display. Handles / and \ separators. */
+export function baseName(path: string): string {
+  const parts = path.split(/[\\/]+/).filter(Boolean);
+  return parts[parts.length - 1] ?? path;
+}

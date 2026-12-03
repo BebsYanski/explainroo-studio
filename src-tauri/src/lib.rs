@@ -1,8 +1,10 @@
+mod dashboard;
 mod db;
 mod detail;
 mod projects;
 mod scan;
 
+use dashboard::Dashboard;
 use db::{AppError, Db};
 use detail::Detail;
 use projects::{ImportOutcome, Project, ScanRoot};
@@ -160,6 +162,19 @@ async fn open_project_folder(
         .map_err(|e| AppError::Invalid(format!("could not open the folder: {e}")))
 }
 
+/// Dashboard data: counts, recent projects and Explainroo detection. Read-only apart from
+/// refreshing each project's `missing` flag.
+#[tauri::command]
+async fn get_dashboard(db: State<'_, Db>) -> Result<Dashboard, AppError> {
+    db.dashboard()
+}
+
+/// Records that the user opened a project page (drives "recently opened").
+#[tauri::command]
+async fn mark_project_opened(db: State<'_, Db>, id: i64) -> Result<(), AppError> {
+    db.mark_opened(id)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -186,7 +201,9 @@ pub fn run() {
             rename_project,
             set_project_archived,
             set_project_description,
-            open_project_folder
+            open_project_folder,
+            get_dashboard,
+            mark_project_opened
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

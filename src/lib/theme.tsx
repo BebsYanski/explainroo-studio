@@ -1,22 +1,16 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { loadStoredPreferences, readCachedPreference, savePreference } from "./preferences";
 
-export type Theme = "system" | "light" | "dark";
-const KEY = "studio.theme";
+export type Theme = "dark" | "light" | "system";
+export const DEFAULT_THEME: Theme = "dark";
 
-function readStored(): Theme {
-  try {
-    const v = localStorage.getItem(KEY);
-    if (v === "light" || v === "dark" || v === "system") return v;
-  } catch {
-    // storage unavailable: fall back to system
-  }
-  return "system";
+function parse(v: string | null | undefined): Theme | null {
+  return v === "dark" || v === "light" || v === "system" ? v : null;
 }
 
 function apply(theme: Theme) {
   const dark =
-    theme === "dark" ||
-    (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.classList.toggle("dark", dark);
 }
 
@@ -27,7 +21,19 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>(readStored);
+  const [theme, setThemeState] = useState<Theme>(() => parse(readCachedPreference("theme")) ?? DEFAULT_THEME);
+
+  // The database wins over the cache (e.g. after the cache was cleared).
+  useEffect(() => {
+    let alive = true;
+    loadStoredPreferences().then((p) => {
+      const stored = parse(p.theme);
+      if (alive && stored) setThemeState(stored);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     apply(theme);
@@ -39,12 +45,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [theme]);
 
   const setTheme = (t: Theme) => {
-    try {
-      localStorage.setItem(KEY, t);
-    } catch {
-      // ignore: the choice just won't persist
-    }
     setThemeState(t);
+    void savePreference("theme", t);
   };
 
   return <ThemeContext.Provider value={{ theme, setTheme }}>{children}</ThemeContext.Provider>;

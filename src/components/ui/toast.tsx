@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 
 export type ToastKind = "info" | "success" | "error";
 interface ToastItem {
@@ -12,11 +12,12 @@ interface ToastContextValue {
 }
 const ToastContext = createContext<ToastContextValue | null>(null);
 
-const border: Record<ToastKind, string> = {
-  info: "border-l-sky-500",
-  success: "border-l-emerald-500",
-  error: "border-l-red-500",
+const accent: Record<ToastKind, string> = {
+  info: "text-info",
+  success: "text-success",
+  error: "text-danger",
 };
+const icons = { info: Info, success: CheckCircle2, error: AlertCircle };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -38,22 +39,22 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ push }}>
       {children}
-      <div className="fixed bottom-4 right-4 z-50 flex w-80 flex-col gap-2" role="status" aria-live="polite">
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`flex items-start gap-2 rounded-md border border-l-4 border-zinc-200 bg-white p-3 text-sm shadow-lg dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 ${border[t.kind]}`}
-          >
-            <span className="flex-1">{t.message}</span>
-            <button
-              onClick={() => dismiss(t.id)}
-              aria-label="Dismiss"
-              className="text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+      <div className="pointer-events-none fixed right-4 bottom-4 z-[60] flex w-80 flex-col gap-2" role="status" aria-live="polite">
+        {toasts.map((t) => {
+          const Icon = icons[t.kind];
+          return (
+            <div
+              key={t.id}
+              className="pointer-events-auto flex animate-pop-in items-start gap-2.5 rounded-lg border border-line bg-raised p-3 text-sm text-fg shadow-(--shadow-overlay)"
             >
-              <X size={16} />
-            </button>
-          </div>
-        ))}
+              <Icon size={16} className={`mt-0.5 shrink-0 ${accent[t.kind]}`} aria-hidden />
+              <span className="flex-1 break-words">{t.message}</span>
+              <button onClick={() => dismiss(t.id)} aria-label="Dismiss" className="text-subtle hover:text-fg">
+                <X size={15} />
+              </button>
+            </div>
+          );
+        })}
       </div>
     </ToastContext.Provider>
   );

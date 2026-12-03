@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ScanPanel from "./ScanPanel";
-import { mockInvoke, renderWithApp } from "../test/utils";
-import type { Candidate, ScanResult } from "../api";
+import { invokedCalls, mockInvoke, renderWithApp } from "../../test/utils";
+import type { Candidate, ScanResult } from "../../lib/api";
 
 const cand = (over: Partial<Candidate>): Candidate => ({
   path: "/v/a",
@@ -38,18 +38,15 @@ describe("ScanPanel", () => {
 
   it("select all skips templates and registered projects, then imports only the selection", async () => {
     const onChanged = vi.fn();
-    const imported: string[][] = [];
     mockInvoke({
       list_scan_roots: () => [{ id: 1, path: "/v", addedAt: "" }],
       scan_roots: () => result,
-      import_projects: (args) => {
-        const paths = args!.paths as string[];
-        imported.push(paths);
-        return paths.map((path) => ({ path, status: "imported", message: null }));
-      },
+      import_projects: (args) =>
+        (args!.paths as string[]).map((path) => ({ path, status: "imported", message: null })),
     });
     renderWithApp(<ScanPanel onChanged={onChanged} />);
-    await userEvent.click(await screen.findByRole("button", { name: /^Scan$/ }));
+    await screen.findByText("/v");
+    await userEvent.click(screen.getByRole("button", { name: /^Scan$/ }));
     expect(await screen.findByText("video.json is not valid JSON")).toBeInTheDocument();
     expect(screen.getByLabelText("Select old")).toBeDisabled();
 
@@ -59,9 +56,23 @@ describe("ScanPanel", () => {
     expect(screen.getByLabelText("Select _template")).not.toBeChecked();
 
     await userEvent.click(screen.getByRole("button", { name: /Import selected \(2\)/ }));
-    expect(imported).toEqual([["/v/new1", "/v/new2"]]);
+    expect(invokedCalls("import_projects")).toEqual([{ paths: ["/v/new1", "/v/new2"] }]);
     expect(await screen.findByText(/Imported 2, already registered 0, rejected 0/)).toBeInTheDocument();
     expect(onChanged).toHaveBeenCalled();
     expect(screen.getByLabelText("Select new1")).toBeDisabled();
+  });
+
+  it("asks before removing a scan folder and keeps it when cancelled", async () => {
+    mockInvoke({ list_scan_roots: () => [{ id: 4, path: "/v", addedAt: "" }], remove_scan_root: () => true });
+    renderWithApp(<ScanPanel onChanged={() => {}} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove scan folder /v" }));
+    const dialog = screen.getByRole("dialog", { name: "Remove scan folder?" });
+    expect(dialog).toHaveTextContent("Registered projects stay registered");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(invokedCalls("remove_scan_root")).toEqual([]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove scan folder /v" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove scan folder" }));
+    expect(invokedCalls("remove_scan_root")).toEqual([{ id: 4 }]);
   });
 });

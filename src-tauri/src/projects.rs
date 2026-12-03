@@ -29,6 +29,28 @@ pub struct Project {
     pub missing: bool,
     pub is_template: bool,
     pub added_at: String,
+    pub last_opened_at: Option<String>,
+    /// Derived, never stored (ARCHITECTURE section 5).
+    pub production: ProductionStatus,
+}
+
+/// Production status, kept separate from the lifecycle (active/archived).
+/// Until the runner exists (M4/M5) Studio has no runs, so every project is `NotStarted`;
+/// this is the single place where the derivation from `runs` will live.
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "camelCase")]
+#[expect(
+    dead_code,
+    reason = "the full status set is the UI contract; runs produce them from M5"
+)]
+pub enum ProductionStatus {
+    NotStarted,
+    InProgress,
+    Running,
+    Completed,
+    Failed,
+    Cancelled,
+    ReviewRequired,
 }
 
 #[derive(Serialize)]
@@ -47,8 +69,7 @@ pub struct ImportOutcome {
     pub message: Option<String>,
 }
 
-const PROJECT_COLUMNS: &str =
-    "id, path, display_name, video_title, description, archived, missing, is_template, added_at";
+pub(crate) const PROJECT_COLUMNS: &str = "id, path, display_name, video_title, description, archived, missing, is_template, added_at, last_opened_at";
 
 fn map_project(r: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
     Ok(Project {
@@ -61,6 +82,8 @@ fn map_project(r: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
         missing: r.get::<_, i64>(6)? != 0,
         is_template: r.get::<_, i64>(7)? != 0,
         added_at: r.get(8)?,
+        last_opened_at: r.get(9)?,
+        production: ProductionStatus::NotStarted,
     })
 }
 
@@ -198,28 +221,54 @@ impl Db {
     /// Lists all projects (archived included; the UI filters). Also refreshes the `missing` flag
     /// from a read-only check of the file system.
     pub fn list_projects(&self) -> Result<Vec<Project>, AppError> {
-        let conn = self.lock()?;
-        let mut projects = Vec::new();
-        {
-            let mut stmt = conn.prepare(&format!(
-                "SELECT {PROJECT_COLUMNS} FROM projects ORDER BY lower(display_name), path"
-            ))?;
-            let rows = stmt.query_map([], map_project)?;
-            for row in rows {
-                projects.push(row?);
-            }
-        }
-        for p in &mut projects {
-            let missing = !detail::is_available(Path::new(&p.path));
-            if missing != p.missing {
+        self.query_projects(&format!(
+            "SELECT {PROJECT_COLUMNS} FROM projects ORDER BY lower(display_name), path"
+        ))
+    }
+
+    /// Runs a project query and refreshes `missing` for every returned row.
+    /// File-system checks run before the database lock is taken, so a slow drive never blocks
+    /// other database users.
+    pub(crate) fn query_projects(&self, sql: &str) -> Result<Vec<Project>, AppError> {
+        let mut projects = {
+            let conn = self.lock()?;
+            let mut stmt = conn.prepare(sql)?;
+            stmt.query_map([], map_project)?
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        let changed: Vec<(i64, bool)> = projects
+            .iter_mut()
+            .filter_map(|p| {
+                let missing = !detail::is_available(Path::new(&p.path));
+                (missing != p.missing).then(|| {
+                    p.missing = missing;
+                    (p.id, missing)
+                })
+            })
+            .collect();
+        if !changed.is_empty() {
+            let conn = self.lock()?;
+            for (id, missing) in changed {
                 conn.execute(
                     "UPDATE projects SET missing = ?1 WHERE id = ?2",
-                    params![missing as i64, p.id],
+                    params![missing as i64, id],
                 )?;
-                p.missing = missing;
             }
         }
         Ok(projects)
+    }
+
+    /// Records that the user opened the project in Studio (used for "recent projects").
+    pub fn mark_opened(&self, id: i64) -> Result<(), AppError> {
+        let conn = self.lock()?;
+        let changed = conn.execute(
+            "UPDATE projects SET last_opened_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?1",
+            params![id],
+        )?;
+        if changed == 0 {
+            return Err(AppError::Invalid("project not found".to_string()));
+        }
+        Ok(())
     }
 
     pub fn get_project(&self, id: i64) -> Result<Project, AppError> {

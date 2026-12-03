@@ -1,11 +1,12 @@
 import { HashRouter, Route, Routes } from "react-router-dom";
-import { ThemeProvider } from "./theme";
-import { ToastProvider } from "./toast";
-import Layout from "./Layout";
-import Projects from "./pages/Projects";
-import ProjectDetailPage from "./pages/ProjectDetail";
-import Settings from "./pages/Settings";
-import About from "./pages/About";
+import { ThemeProvider } from "./lib/theme";
+import { ToastProvider } from "./components/ui";
+import AppShell from "./components/layout/AppShell";
+import DashboardPage from "./features/dashboard/DashboardPage";
+import ProjectsPage from "./features/projects/ProjectsPage";
+import ProjectDetailPage from "./features/projects/ProjectDetailPage";
+import SettingsPage from "./features/settings/SettingsPage";
+import AboutPage from "./features/settings/AboutPage";
 
 export default function App() {
   return (
@@ -13,11 +14,12 @@ export default function App() {
       <ToastProvider>
         <HashRouter>
           <Routes>
-            <Route element={<Layout />}>
-              <Route index element={<Projects />} />
+            <Route element={<AppShell />}>
+              <Route index element={<DashboardPage />} />
+              <Route path="projects" element={<ProjectsPage />} />
               <Route path="projects/:id" element={<ProjectDetailPage />} />
-              <Route path="settings" element={<Settings />} />
-              <Route path="about" element={<About />} />
+              <Route path="settings" element={<SettingsPage />} />
+              <Route path="about" element={<AboutPage />} />
             </Route>
           </Routes>
         </HashRouter>
