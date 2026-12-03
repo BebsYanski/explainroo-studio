@@ -1,0 +1,276 @@
+#!/usr/bin/env node
+// End-to-end tests: drive the real release binary (Rust + WebKitGTK webview) through tauri-driver.
+//
+// Requirements (Linux): `cargo install tauri-driver --locked` and `sudo apt install webkitgtk-webdriver`
+// (package name on Ubuntu 26.04; older releases call it webkit2gtk-driver). Build first:
+// `npm run app:build -- --no-bundle`.
+//
+// Isolation: the app runs with XDG_DATA_HOME / XDG_CONFIG_HOME / XDG_CACHE_HOME pointing into a
+// temporary folder, so its database AND webview storage are throwaway. The suite asserts at the end
+// that the user's real studio.db was not modified.
+
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const ROOT = resolve(import.meta.dirname, "..");
+const APP = join(ROOT, "src-tauri/target/release/explainroo-studio");
+const DRIVER = process.env.TAURI_DRIVER ?? join(homedir(), ".cargo/bin/tauri-driver");
+const PORT = 4444;
+const BASE = `http://127.0.0.1:${PORT}`;
+const ELEMENT = "element-6066-11e4-a52f-4f8b4f6f4f6f";
+const REAL_DB = join(homedir(), ".local/share/com.yan.explainroostudio/studio.db");
+
+// ---------- preflight ----------
+function which(cmd) {
+  return (process.env.PATH ?? "").split(":").some((d) => existsSync(join(d, cmd)));
+}
+const missing = [];
+if (!existsSync(APP)) missing.push(`release binary (${APP}): run "npm run app:build -- --no-bundle"`);
+if (!existsSync(DRIVER)) missing.push(`tauri-driver (${DRIVER}): run "cargo install tauri-driver --locked"`);
+if (!which("WebKitWebDriver")) missing.push('WebKitWebDriver: run "sudo apt install webkitgtk-webdriver"');
+if (missing.length) {
+  console.error("E2E prerequisites missing:\n - " + missing.join("\n - "));
+  process.exit(2);
+}
+
+const hash = (p) => (existsSync(p) ? createHash("sha256").update(readFileSync(p)).digest("hex") : null);
+const realDbBefore = hash(REAL_DB);
+
+// ---------- isolated environment and fixtures ----------
+const tmp = mkdtempSync(join(tmpdir(), "studio-e2e-"));
+const xdg = { XDG_DATA_HOME: join(tmp, "data"), XDG_CONFIG_HOME: join(tmp, "config"), XDG_CACHE_HOME: join(tmp, "cache") };
+Object.values(xdg).forEach((d) => mkdirSync(d, { recursive: true }));
+const dbPath = join(xdg.XDG_DATA_HOME, "com.yan.explainroostudio/studio.db");
+
+const fakeExplainroo = join(tmp, "explainroo");
+mkdirSync(join(fakeExplainroo, "bin"), { recursive: true });
+writeFileSync(join(fakeExplainroo, "bin/explainroo.js"), "// fixture, never executed\n");
+writeFileSync(join(fakeExplainroo, "package.json"), JSON.stringify({ name: "explainroo", version: "9.9.9-e2e" }));
+
+const videos = join(tmp, "videos");
+for (const [name, title] of [["alpha", "Alpha video"], ["beta", "Beta video"]]) {
+  mkdirSync(join(videos, name), { recursive: true });
+  writeFileSync(join(videos, name, "video.json"), JSON.stringify({ title, voice: "af_heart" }));
+}
+
+// A snap-launched terminal leaks GTK variables that crash WebKitGTK (see scripts/dev.sh).
+const env = { ...process.env, ...xdg };
+for (const k of Object.keys(env)) {
+  if (/^(SNAP|GTK_|GIO_|GDK_PIXBUF|GSETTINGS_SCHEMA_DIR$|LOCPATH$)/.test(k)) delete env[k];
+}
+if (process.env.XDG_DATA_DIRS_VSCODE_SNAP_ORIG) env.XDG_DATA_DIRS = process.env.XDG_DATA_DIRS_VSCODE_SNAP_ORIG;
+
+// ---------- minimal WebDriver client ----------
+async function wd(method, path, body) {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${JSON.stringify(json.value ?? json)}`);
+  return json.value;
+}
+
+class Session {
+  static async start() {
+    const value = await wd("POST", "/session", {
+      capabilities: { alwaysMatch: { browserName: "wry", "tauri:options": { application: APP } } },
+    });
+    const s = new Session(value.sessionId);
+    await s.waitText("h1", /\S/); // app rendered
+    return s;
+  }
+  constructor(id) {
+    this.id = id;
+  }
+  p(path) {
+    return `/session/${this.id}${path}`;
+  }
+  async find(selector, timeout = 8000) {
+    const using = selector.startsWith("/") ? "xpath" : "css selector";
+    const end = Date.now() + timeout;
+    let last;
+    while (Date.now() < end) {
+      try {
+        const v = await wd("POST", this.p("/element"), { using, value: selector });
+        return v[ELEMENT];
+      } catch (e) {
+        last = e;
+        await sleep(150);
+      }
+    }
+    throw new Error(`not found: ${selector} (${last?.message})`);
+  }
+  async click(selector) {
+    await wd("POST", this.p(`/element/${await this.find(selector)}/click`), {});
+  }
+  async type(selector, text, { clear = false } = {}) {
+    const el = await this.find(selector);
+    if (clear) await wd("POST", this.p(`/element/${el}/clear`), {});
+    await wd("POST", this.p(`/element/${el}/value`), { text });
+  }
+  async text(selector) {
+    return wd("GET", this.p(`/element/${await this.find(selector)}/text`));
+  }
+  async js(script, ...args) {
+    return wd("POST", this.p("/execute/sync"), { script, args });
+  }
+  async waitText(selector, pattern, timeout = 8000) {
+    const end = Date.now() + timeout;
+    let seen = "";
+    while (Date.now() < end) {
+      try {
+        seen = await this.text(selector);
+        if (pattern.test(seen)) return seen;
+      } catch {
+        // element may be re-rendering
+      }
+      await sleep(150);
+    }
+    throw new Error(`"${selector}" never matched ${pattern}; last text: ${JSON.stringify(seen)}`);
+  }
+  async waitFor(fn, what, timeout = 8000) {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      if (await fn().catch(() => false)) return;
+      await sleep(150);
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  }
+  async route(hash) {
+    await this.js(`window.location.hash = arguments[0];`, hash);
+  }
+  async quit() {
+    await wd("DELETE", this.p("")).catch(() => {});
+  }
+}
+
+const byText = (tag, text) => `//${tag}[normalize-space()=${JSON.stringify(text)}]`;
+const bodyText = (s) => s.js("return document.body.innerText;");
+
+// ---------- tests ----------
+const results = [];
+async function test(name, fn) {
+  try {
+    await fn();
+    results.push([true, name]);
+    console.log(`  ok   ${name}`);
+  } catch (e) {
+    results.push([false, name, e]);
+    console.log(`  FAIL ${name}\n       ${e.message}`);
+  }
+}
+
+const driver = spawn(DRIVER, ["--port", String(PORT)], { env, stdio: ["ignore", "ignore", "pipe"] });
+let driverErr = "";
+driver.stderr.on("data", (d) => (driverErr += d));
+
+let session;
+try {
+  for (let i = 0; i < 50; i++) {
+    if (await fetch(BASE + "/status").then(() => true, () => false)) break;
+    await sleep(100);
+  }
+  console.log("Explainroo Studio E2E (isolated data in " + tmp + ")");
+
+  session = await Session.start();
+  const s = session;
+
+  await test("first launch shows the dashboard empty state, dark theme by default", async () => {
+    await s.waitText("h1", /^Dashboard$/);
+    await s.waitFor(async () => /No projects registered yet/.test(await bodyText(s)), "empty state");
+    if (!(await s.js("return document.documentElement.classList.contains('dark');"))) throw new Error("not dark");
+    if (!existsSync(dbPath)) throw new Error("isolated database was not created at " + dbPath);
+  });
+
+  await test("settings: saving the Explainroo folder runs the read-only detection", async () => {
+    await s.click(byText("a", "Settings"));
+    await s.waitText("h1", /^Settings$/);
+    await s.type("#explainroo-path", fakeExplainroo, { clear: true });
+    await s.click("form button[type=submit]");
+    await s.waitFor(async () => /Explainroo found, version 9\.9\.9-e2e/.test(await bodyText(s)), "detection result");
+  });
+
+  await test("theme and sidebar preferences change the UI", async () => {
+    await s.click(`//*[@role='radio' and normalize-space()='Light']`);
+    await s.waitFor(async () => !(await s.js("return document.documentElement.classList.contains('dark');")), "light theme");
+    await s.click("button[aria-label='Collapse sidebar']");
+    await s.waitFor(async () => (await s.js("return document.querySelector('nav[aria-label=Main]').dataset.collapsed;")) === "true", "collapsed sidebar");
+  });
+
+  // Register projects the way the app would (the native folder picker cannot be automated):
+  // insert rows into the isolated database, then restart the app.
+  await s.quit();
+  session = null;
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(dbPath);
+  const insert = db.prepare("INSERT INTO projects (path, display_name, video_title) VALUES (?, ?, ?)");
+  insert.run(join(videos, "alpha"), "alpha", "Alpha video");
+  insert.run(join(videos, "beta"), "beta", "Beta video");
+  insert.run(join(videos, "gone"), "gone", null); // folder does not exist
+  db.close();
+
+  session = await Session.start();
+  const s2 = session;
+
+  await test("preferences persist across restarts (from SQLite)", async () => {
+    await s2.waitFor(async () => !(await s2.js("return document.documentElement.classList.contains('dark');")), "light theme kept");
+    await s2.waitFor(async () => (await s2.js("return document.querySelector('nav[aria-label=Main]').dataset.collapsed;")) === "true", "collapsed kept");
+    await s2.click("button[aria-label='Expand sidebar']");
+  });
+
+  await test("dashboard counts come from the database and detect the missing folder", async () => {
+    await s2.route("#/");
+    await s2.waitFor(async () => /Registered projects\s*3/.test(await bodyText(s2)), "3 registered");
+    const t = await bodyText(s2);
+    if (!/Active\s*3/.test(t)) throw new Error("active count wrong: " + t);
+    if (!/Need attention\s*1/.test(t)) throw new Error("missing count wrong: " + t);
+    if (!/Not tracked yet/.test(t)) throw new Error("production must be shown as not tracked");
+  });
+
+  await test("projects page: search, open detail, rename display name only", async () => {
+    await s2.route("#/projects");
+    await s2.type("input[type=search]", "beta");
+    await s2.waitFor(async () => !/alpha/.test(await bodyText(s2)), "search filter");
+    await s2.click("a[aria-label=beta]");
+    await s2.waitText("h1", /^beta$/);
+    await s2.click("button[aria-label='Rename display name']");
+    await s2.type("input[aria-label='Display name']", "Beta renamed", { clear: true }); //  = Enter
+    await s2.waitText("h1", /^Beta renamed$/);
+    if (!existsSync(join(videos, "beta", "video.json"))) throw new Error("project folder changed");
+  });
+
+  await test("archive is reversible and leaves production status alone", async () => {
+    await s2.click(byText("button", "Archive"));
+    await s2.waitFor(async () => /Archived/.test(await bodyText(s2)), "archived badge");
+    if (!/Not started/.test(await bodyText(s2))) throw new Error("production status changed");
+    await s2.click(byText("button", "Restore"));
+    await s2.waitFor(async () => /Shown in active lists/.test(await bodyText(s2)), "restored");
+  });
+
+  await test("recently opened lists the project that was opened", async () => {
+    await s2.route("#/");
+    await s2.waitFor(async () => /Recently opened[\s\S]*Beta renamed/.test(await bodyText(s2)), "recent list");
+  });
+} catch (e) {
+  results.push([false, "suite setup", e]);
+  console.log("  FAIL suite setup: " + e.message + (driverErr ? "\n" + driverErr.slice(-2000) : ""));
+} finally {
+  await session?.quit();
+  driver.kill();
+  const realDbAfter = hash(REAL_DB);
+  const untouched = realDbBefore === realDbAfter;
+  results.push([untouched, "the real studio.db was not modified"]);
+  console.log(`  ${untouched ? "ok  " : "FAIL"} the real studio.db was not modified`);
+  if (process.env.KEEP_E2E_TMP) console.log("kept " + tmp);
+  else rmSync(tmp, { recursive: true, force: true });
+}
+
+const failed = results.filter((r) => !r[0]).length;
+console.log(`\n${results.length - failed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

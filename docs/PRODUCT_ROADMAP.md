@@ -11,9 +11,9 @@ Legend: **Done** · **Next** · Planned · Proposed (needs owner decision) · Id
 | M3.1 | Scan roots, read-only scan, import, list | **Done** |
 | M3.2 | Detail, display rename, archive, note, open folder | **Done** |
 | M3.3 | Engineering baseline: tests, lint, CI, dev launcher, least-privilege capabilities | **Done** |
-| M3.4 | UI foundation and dashboard | **Next** |
+| M3.4 | UI foundation and dashboard | **Done** |
 
-**M3.4 acceptance criteria**
+**M3.4 acceptance criteria** (all met; recently opened uses `last_opened_at`; production counts deliberately absent until M5)
 - Small design system in `src/components/ui/`: Button, IconButton, Input, Card, Badge, Dialog (focus-trapped, Esc), ConfirmDialog, EmptyState, Skeleton, Tabs, Tooltip. Existing pages migrated; no duplicated class strings.
 - Collapsible sidebar (state persisted through the settings table), dark theme as default, light/system optional.
 - Dashboard as the start page, with real counts only: total/active/archived/missing/template projects, recent projects (by `last_opened_at`, set when a detail page opens), quick actions (add project, scan). Production counts are shown as "not tracked yet" until M5, never invented.
@@ -24,7 +24,7 @@ Legend: **Done** · **Next** · Planned · Proposed (needs owner decision) · Id
 ## Phase B: Explainroo integration (critical path)
 | ID | Milestone | State |
 |---|---|---|
-| M4.1 | Runner core: argv-only spawn, own process group, streamed stdout/stderr via Channel, per-run log file with cap, SIGINT→SIGTERM→SIGKILL cancel, per-project mutex, `runs` table + startup `interrupted` sweep. Tested only on harmless commands (`sleep`, `echo`, a child that spawns grandchildren). Includes the planned `commands/`+`services/` restructure. | Planned |
+| M4.1 | **Next.** Runner core: argv-only spawn, own process group, streamed stdout/stderr via Channel, per-run log file with cap, SIGINT→SIGTERM→SIGKILL cancel, per-project mutex, `runs` table + startup `interrupted` sweep. Tested only on harmless commands (`sleep`, `echo`, a child that spawns grandchildren). Includes the planned `commands/`+`services/` restructure. | Planned |
 | M4.2 | Environment locator (Explainroo dir, nvm node scan, ffmpeg/ffprobe, Chrome), `doctor --json`, version pin check, Diagnostics page with remediation text. Windows path normalisation (`dunce`). | Planned |
 | M4.3 | Stage definitions as data, verification engine, cost gate (fixtures copied from real output). External-process detection before runs (owner works in the terminal in parallel). | Planned |
 | M4.4 | Execution console UI: live log, stream tags, copy/save, exit code, duration, cancel state. | Planned |
@@ -59,13 +59,20 @@ Linux `.deb` + AppImage (built locally now), Windows NSIS/MSI and macOS DMG via 
 
 | Item | User problem | Benefit | Complexity | Risks | Priority |
 |---|---|---|---|---|---|
-| **E2E UI tests** with `tauri-driver` + `webkit2gtk-driver` (Linux) | UI regressions only caught by hand | Real click-through tests in CI and locally; enables safe CSP tightening | Medium | Needs `sudo apt install webkit2gtk-driver` (owner) | High, Proposed |
+| **E2E UI tests** with `tauri-driver` + `webkitgtk-webdriver` | UI regressions only caught by hand | Real click-through tests; enables safe CSP tightening | Medium | Owner installs the driver package | High, **Approved; suite written, awaiting driver** |
 | **Spend panel** from `history --json` (`spend.usd`, unknown prices) | Paid voice cost is invisible until after a run | Transparent costs on dashboard and before runs, no invented prices | Low (after M4.3) | None | High, Planned with M4.3 |
 | **Scan-root watcher** (notify new projects) | Owner creates projects in the terminal | New projects appear as candidates without a manual rescan | Medium | File watcher limits on large trees | Medium, Idea |
 | **"Open in VS Code"** with detected `code` binary (snap aware) | Context switch to editor | One click from project | Low | Snap env leakage (see dev.sh) | Medium, Planned M4.2 |
 | **Per-project activity timeline** (runs, renames, archive) | "What happened to this project?" | Audit trail | Low | DB growth (small) | Medium, Idea |
 | **Script readability metrics** (words/min, scene lengths from `voice --estimate`) | Pacing problems found late | Early feedback, free | Low | Estimate is ~2% off; show as estimate | Medium, Idea |
 | LLM-assisted script review (provider adapter) | Writing quality | Faster iteration | High | Cost, privacy; needs Phase F | Low, Idea |
+
+**M4.1 acceptance criteria (owner, 2026-12-03)**
+- Live stdout/stderr streamed to the UI; the window stays responsive during execution.
+- Cancellation through process groups (SIGINT, then SIGTERM, then SIGKILL), including grandchildren.
+- At most one active run per project, enforced in Rust.
+- Tested exclusively with harmless commands (echo, sleep, a script that spawns children). No Explainroo commands.
+- Runs recorded in a `runs` table via a new migration; unfinished runs become `interrupted` on startup.
 
 ## Owner decisions (2026-12-03)
 1. License: **MIT** (LICENSE added).

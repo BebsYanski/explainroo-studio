@@ -4,7 +4,15 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+_Local build 0.2.0 (not a published release)._
+
 ### Added
+- **Dashboard** (new start page) with real data from SQLite: project counts (total, active, archived, needing attention, templates), recently opened and recently added projects, scan folders, Explainroo detection with version. Production is shown as not tracked rather than invented.
+- **Design system**: tokens for dark (default) and light themes; buttons, inputs, cards, badges, status dots, dialogs with focus trap, tabs, segmented controls, skeletons, empty and error states, toasts.
+- **Collapsible sidebar** remembered between sessions; compact icon rail in narrow windows. Shortcuts: Ctrl+B (sidebar), Ctrl+K (search projects), Ctrl+, (settings).
+- Projects page: grid and list views, search, Active/Archived/All filter, loading skeletons, retry on errors.
+- Confirmation before removing a scan folder.
+- End-to-end test suite (`npm run test:e2e`) against the real app, isolated from your data.
 - MIT license.
 - Automated tests: 30 Rust unit tests (migrations, scanner, import, path safety, detail parsing) and 10 frontend component tests (Vitest + Testing Library).
 - ESLint, `npm run check` (typecheck, lint, tests, rustfmt, clippy, cargo test).
@@ -13,6 +21,8 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 - Product roadmap, rewritten README, refreshed progress and architecture docs.
 
 ### Changed
+- Lifecycle (Active/Archived badge) and production status (dot) are now visually distinct everywhere.
+- Theme and sidebar preferences are stored in Studio's database.
 - File-system-touching backend commands run off the UI thread (async).
 - Window opens at 1280x800 with a 900x600 minimum; product name "Explainroo Studio".
 

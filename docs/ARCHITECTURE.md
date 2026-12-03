@@ -424,3 +424,14 @@ Q7 Automatic mode runs only the stages you tick, in the fixed order, stops at th
 - **Tests:** Rust unit tests live next to the code (`#[cfg(test)]`, temp dirs via `tempfile`). Frontend tests use Vitest + jsdom with `@tauri-apps/api/core` mocked (`src/test/utils.tsx: mockInvoke`).
 - **Dev environment:** `scripts/dev.sh` strips VS Code snap variables that break WebKitGTK.
 - **Planned restructure:** when M4.1 adds the runner, move to `src-tauri/src/{commands,services}/` as section 7 intended, with no behaviour change, in its own commit.
+
+## Addendum: M3.4 UI foundation and dashboard (2026-12-03)
+
+- **Frontend layout** now follows section 8: `src/components/ui` (design system), `src/components/layout` (AppShell), `src/features/{dashboard,projects,settings}`, `src/lib` (api, hooks, format, theme, preferences).
+- **Design tokens:** semantic CSS variables in `src/index.css` (`canvas, surface, raised, hover, line, fg, muted, subtle, accent, success, warning, danger, info`), exposed as Tailwind colours. Components never use raw palette colours. Dark is the default (`<html class="dark">` before any script runs).
+- **UI preferences** (`theme`, `sidebar_collapsed`) are stored in the SQLite settings table (values validated in Rust). localStorage keeps a synchronous startup cache only, to avoid a flash on launch; the database wins when they differ.
+- **Status separation:** lifecycle is always a pill badge (`LifecycleBadge`); production status is always a dot with a label (`ProductionStatusDot`); file-system flags (Missing, Template) are separate badges. `Project.production` is derived in Rust (`ProductionStatus`); until runs exist it is `notStarted` for every project, with the explanation that terminal runs are not tracked yet.
+- **Dashboard** (`get_dashboard`): counts (total, active, archived, missing, templates), recently opened (`last_opened_at`, set by `mark_project_opened` when a detail page opens; archived excluded), recently added, scan-folder count, and a read-only Explainroo check (folder exists, `bin/explainroo.js` exists, `package.json` name is `explainroo`; version read from it). Production is reported as `tracked: false`; the UI shows no production numbers.
+- **Missing-flag refresh** runs its file-system checks outside the database lock (`Db::query_projects`).
+- **E2E tests** (`e2e/run.mjs`, `npm run test:e2e`) drive the release binary through `tauri-driver` + WebKitWebDriver using raw WebDriver HTTP (no extra npm dependencies). Isolation is by `XDG_DATA_HOME`/`XDG_CONFIG_HOME`/`XDG_CACHE_HOME` in a temporary folder, which isolates both `studio.db` and WebKit storage; the suite asserts the real `studio.db` hash is unchanged.
+- **Responsive rules:** sidebar becomes a 56 px icon rail at window widths up to 960 px (the user's choice returns when wider); content max width 72 rem; grids drop to fewer columns at `sm`/`lg`/`xl` breakpoints. Minimum window 900x600.

@@ -1,6 +1,6 @@
 # Explainroo Studio: Implementation Progress (restore point)
 
-Last updated: 2026-12-03, takeover audit + M3.3 engineering baseline. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
+Last updated: 2026-12-03, M3.4 UI foundation and dashboard. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
 
 ## Working agreement (since 2026-12-03)
 - Claude Code is the primary implementation agent (CLAUDE.md section 1): it edits, builds, tests, packages and commits directly, and reports real results only. The owner reviews builds and makes product, security, cost and irreversible decisions.
@@ -16,8 +16,8 @@ Last updated: 2026-12-03, takeover audit + M3.3 engineering baseline. Governing 
 | M3.1 scan roots, scan, import, list | Done | commit 1482af0; scanner/import tests |
 | M3.2 detail, rename, archive, note, open folder | Done (UI partly owner-verified) | commit 7dd4429; component tests |
 | M3.3 engineering baseline | Done | this cycle, see below |
-| M3.4 UI foundation + dashboard | Next | roadmap |
-| M4.1 runner core | Planned (libc dependency already added) | roadmap |
+| M3.4 UI foundation + dashboard | Done | see below |
+| M4.1 runner core | Next (libc dependency already added) | roadmap |
 
 ## Takeover audit (2026-12-03)
 **Implemented and working:** Tauri 2 + React 19 + TS + Vite 8 + Tailwind 4; Rust-owned SQLite (rusqlite, WAL, `user_version` migrations, schema v2); settings allowlist; read-only scanner (no symlinks, depth 8, caps, skip lists); import with canonical paths and `ON CONFLICT DO NOTHING`; detail page; display-name rename, archive flag, note; `missing` flag; native folder pickers in Rust (UI never supplies paths to register).
@@ -43,13 +43,22 @@ Last updated: 2026-12-03, takeover audit + M3.3 engineering baseline. Governing 
 Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/node` without npm). Rust 1.100.0. libwebkit2gtk-4.1-dev 2.52.6. ffmpeg/ffprobe `/usr/bin`. Chrome `/usr/bin/google-chrome`. No `gh` CLI, no `WebKitWebDriver`. Explainroo still 0.5.0 (`v0.5.0-1-g1916129`), working tree clean.
 
 ## Known limitations
-- No end-to-end UI automation yet (needs `webkit2gtk-driver`); UI behaviour is covered by component tests plus manual review.
+- E2E suite exists but has not run yet (needs `webkitgtk-webdriver`).
 - CSP is still `null` (template default). Tightening it needs a way to verify the running webview; scheduled with E2E.
 - Windows canonical paths carry the `\\?\` prefix; must be normalised (e.g. `dunce`) before Windows users register projects.
 - Studio cannot see Explainroo commands started from a terminal (see ARCHITECTURE addendum M3.2).
 
+## M3.4 UI foundation and dashboard (2026-12-03)
+- Design system (`src/components/ui`), design tokens, dark default, collapsible sidebar persisted in SQLite, icon rail below 960 px, shortcuts Ctrl+B / Ctrl+K / Ctrl+,.
+- Dashboard with real data only (`get_dashboard`); recently opened via `mark_project_opened`; read-only Explainroo detection; production explicitly "not tracked yet".
+- Projects page: grid/list, search, lifecycle filter, loading/empty/error states with retry. Detail page: separate Lifecycle and Production rows, unsaved-note indicator. Scan folder removal now asks for confirmation.
+- Tests: Rust 34 (new: dashboard counts and recents, Explainroo detection, preference validation). Frontend 44 in 10 files (new: UI primitives incl. dialog focus trap, app shell collapse/persistence/shortcuts, theme default and persistence, dashboard incl. "no fabricated production numbers", search, retry, format).
+- Visual check: screens rendered in headless Chrome against fixture data (dark, light, empty, narrow 900 px, detail, settings).
+- E2E suite written (`npm run test:e2e`, 8 scenarios + real-DB-untouched assertion). **Not yet run**: needs `sudo apt install webkitgtk-webdriver` (owner; Claude has no sudo). `tauri-driver` 2.x installed in `~/.cargo/bin`.
+- GitHub: pushed to the private repo `BebsYanski/explainroo-studio`. CI results cannot be read from here (no `gh`/token).
+
 ## Next step
-M3.4 UI foundation and dashboard, then M4.1 runner core. See `docs/PRODUCT_ROADMAP.md`.
+M4.1 runner core. See `docs/PRODUCT_ROADMAP.md`.
 
 ## History (pre-takeover verification notes)
 

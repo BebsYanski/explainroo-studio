@@ -5,17 +5,18 @@ A local-first desktop workspace for producing educational videos with [Explainro
 > **Status: early development (pre-release).** Project registration and management work today. Running Explainroo stages from Studio is the next phase. See [docs/PRODUCT_ROADMAP.md](docs/PRODUCT_ROADMAP.md).
 
 ## What works now
+- Dashboard with your real project counts, recently opened projects and Explainroo detection.
 - Add scan folders and find projects (folders containing `video.json`). Scanning is read-only and never follows symbolic links.
 - Import found projects, or add a single project folder. Duplicates are prevented by canonical path.
 - Project list with archived/missing/template flags; detail page with a `video.json` summary, paid-voice hint, on-disk check, display-name rename (the folder is never renamed), archive, Studio-only note, open folder.
-- Dark/light/system theme. Settings stored in a local SQLite database.
+- Dark (default), light or system theme; collapsible sidebar; keyboard shortcuts (Ctrl+B, Ctrl+K, Ctrl+,). Settings stored in a local SQLite database.
 
 Studio never writes into your project folders in this version.
 
 ## Install (Linux, local build)
 Build output is in `src-tauri/target/release/bundle/`:
-- **Debian/Ubuntu:** `sudo apt install ./src-tauri/target/release/bundle/deb/Explainroo\ Studio_0.1.0_amd64.deb`, then start "Explainroo Studio" from the app menu.
-- **AppImage:** `chmod +x Explainroo\ Studio_0.1.0_amd64.AppImage && ./Explainroo\ Studio_0.1.0_amd64.AppImage`
+- **Debian/Ubuntu:** `sudo apt install ./src-tauri/target/release/bundle/deb/Explainroo\ Studio_0.2.0_amd64.deb`, then start "Explainroo Studio" from the app menu.
+- **AppImage:** `chmod +x Explainroo\ Studio_0.2.0_amd64.AppImage && ./Explainroo\ Studio_0.2.0_amd64.AppImage`
   If it reports "Cannot mount AppImage" (no FUSE 2: `sudo apt install libfuse2t64`), run it with `APPIMAGE_EXTRACT_AND_RUN=1` in front.
 
 Uninstall the .deb with `sudo apt remove explainroo-studio`. Your data stays in `~/.local/share/com.yan.explainroostudio/` (`studio.db`) until you delete it.
@@ -29,6 +30,7 @@ Requirements: Node.js >= 20 (nvm is fine), Rust stable, and the [Tauri 2 Linux p
 npm install
 npm run app:dev      # run the app with hot reload (safe inside the VS Code snap terminal)
 npm run check        # typecheck, lint, frontend tests, rustfmt, clippy, Rust tests
+npm run test:e2e     # drive the release build through tauri-driver (needs webkitgtk-webdriver)
 npm run app:build    # release bundles (.deb, .AppImage, ...)
 ```
 
