@@ -3,7 +3,7 @@ use serde::Serialize;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard},
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -16,6 +16,9 @@ pub enum AppError {
     Invalid(String),
     #[error("internal lock error")]
     Lock,
+    /// The operation conflicts with work in progress (e.g. a run is already active).
+    #[error("{0}")]
+    Busy(String),
 }
 
 // Tauri commands return errors to the UI as plain readable strings.
@@ -52,6 +55,28 @@ const MIGRATIONS: &[&str] = &[
         last_opened_at  TEXT,
         last_scanned_at TEXT
     );",
+    // Migration 3: process runs (ARCHITECTURE section 6.1). Status values are enforced here;
+    // 'findings' and 'unverified' are reserved for stage verification (M4.3+).
+    "CREATE TABLE runs (
+        id                 INTEGER PRIMARY KEY,
+        project_id         INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        batch_id           TEXT,
+        mode               TEXT NOT NULL CHECK (mode IN ('guided','automatic')),
+        stage              TEXT NOT NULL,
+        argv_json          TEXT NOT NULL,
+        status             TEXT NOT NULL CHECK (status IN
+                             ('running','succeeded','failed','findings','cancelled','interrupted','unverified')),
+        exit_code          INTEGER,
+        started_at         TEXT NOT NULL,
+        finished_at        TEXT,
+        duration_ms        INTEGER,
+        explainroo_version TEXT,
+        log_path           TEXT,
+        log_truncated      INTEGER NOT NULL DEFAULT 0,
+        summary            TEXT
+    );
+    CREATE INDEX idx_runs_project_stage ON runs(project_id, stage, started_at DESC);
+    CREATE INDEX idx_runs_status ON runs(status);",
 ];
 
 /// Only these settings may be written from the UI.
@@ -67,9 +92,12 @@ fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+/// Handle to Studio's database. Cloning is cheap and shares one connection, so background
+/// workers (the runner) can record results; every access is serialised by the mutex.
+#[derive(Clone)]
 pub struct Db {
-    conn: Mutex<Connection>,
-    path: PathBuf,
+    conn: Arc<Mutex<Connection>>,
+    path: Arc<PathBuf>,
 }
 
 pub fn open(path: &Path) -> Result<Db, AppError> {
@@ -80,8 +108,8 @@ pub fn open(path: &Path) -> Result<Db, AppError> {
     conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")?;
     migrate(&mut conn)?;
     Ok(Db {
-        conn: Mutex::new(conn),
-        path: path.to_path_buf(),
+        conn: Arc::new(Mutex::new(conn)),
+        path: Arc::new(path.to_path_buf()),
     })
 }
 
@@ -170,7 +198,7 @@ mod tests {
         let (_dir, db) = fresh();
         assert_eq!(db.schema_version().unwrap(), MIGRATIONS.len());
         let conn = db.lock().unwrap();
-        for table in ["settings", "scan_roots", "projects"] {
+        for table in ["settings", "scan_roots", "projects", "runs"] {
             let n: i64 = conn
                 .query_row(
                     "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?1",

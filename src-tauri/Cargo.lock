@@ -999,6 +999,7 @@ name = "explainroo-studio"
 version = "0.2.0"
 dependencies = [
  "libc",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",

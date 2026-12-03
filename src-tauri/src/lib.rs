@@ -1,7 +1,10 @@
 mod commands;
 mod db;
+pub mod selftest;
 mod services;
 
+use services::runner::{Runner, RunnerConfig};
+use std::sync::Arc;
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -12,7 +15,14 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let database = db::open(&dir.join("studio.db"))?;
+            let observer = Arc::new(commands::runs::TauriObserver(app.handle().clone()));
+            let runner = Runner::new(
+                database.clone(),
+                observer,
+                RunnerConfig::new(dir.join("logs")),
+            )?;
             app.manage(database);
+            app.manage(runner);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -32,8 +42,22 @@ pub fn run() {
             commands::projects::set_project_description,
             commands::projects::open_project_folder,
             commands::dashboard::get_dashboard,
+            commands::runs::list_runner_tasks,
+            commands::runs::start_run,
+            commands::runs::cancel_run,
+            commands::runs::list_runs,
+            commands::runs::get_active_runs,
+            commands::runs::get_run_output,
             commands::projects::mark_project_opened
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // No process may outlive Studio: stop active runs when the app exits.
+            if let tauri::RunEvent::Exit = event
+                && let Some(runner) = app.try_state::<Arc<Runner>>()
+            {
+                runner.shutdown();
+            }
+        });
 }
