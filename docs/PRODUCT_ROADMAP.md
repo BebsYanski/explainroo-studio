@@ -67,7 +67,8 @@ Linux `.deb` + AppImage (built locally now), Windows NSIS/MSI and macOS DMG via 
 | **Script readability metrics** (words/min, scene lengths from `voice --estimate`) | Pacing problems found late | Early feedback, free | Low | Estimate is ~2% off; show as estimate | Medium, Idea |
 | LLM-assisted script review (provider adapter) | Writing quality | Faster iteration | High | Cost, privacy; needs Phase F | Low, Idea |
 
-## Decisions needed from the owner
-1. **License** for the GitHub repository (MIT, Apache-2.0, proprietary/all rights reserved).
-2. **GitHub access**: no `gh` CLI and no remote exist. Either install `gh` and run `gh auth login`, or create an empty private repository `explainroo-studio` and share its URL.
-3. **E2E testing**: OK to require `webkit2gtk-driver` (one `sudo apt install`)?
+## Owner decisions (2026-12-03)
+1. License: **MIT** (LICENSE added).
+2. GitHub: private repository `git@github.com:BebsYanski/explainroo-studio.git`. Visibility must not change without explicit owner approval.
+3. Automated UI testing approved. On Ubuntu 26.04 the package is `webkitgtk-webdriver` (the old name `webkit2gtk-driver` is gone); the owner runs `sudo apt install webkitgtk-webdriver` (Claude has no sudo).
+4. Order: M3.4 before M4.1.

@@ -5,6 +5,7 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 ## [Unreleased]
 
 ### Added
+- MIT license.
 - Automated tests: 30 Rust unit tests (migrations, scanner, import, path safety, detail parsing) and 10 frontend component tests (Vitest + Testing Library).
 - ESLint, `npm run check` (typecheck, lint, tests, rustfmt, clippy, cargo test).
 - GitHub Actions: CI on Linux/Windows/macOS; tag-triggered draft releases with installers and checksums.

@@ -42,4 +42,4 @@ Use `scripts/dev.sh` (via `app:dev`) rather than `npm run tauri dev` when your t
 - [docs/CHANGELOG.md](docs/CHANGELOG.md)
 
 ## License
-Not yet chosen (pending owner decision).
+MIT, see [LICENSE](LICENSE).

@@ -3,6 +3,8 @@ name = "explainroo-studio"
 version = "0.1.0"
 description = "Explainroo Studio: a local-first desktop workspace for Explainroo video projects"
 authors = ["Explainroo Studio contributors"]
+license = "MIT"
+repository = "https://github.com/BebsYanski/explainroo-studio"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
