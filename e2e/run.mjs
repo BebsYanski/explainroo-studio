@@ -11,7 +11,7 @@
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -153,6 +153,22 @@ class Session {
   }
 }
 
+/** PIDs of live diagnostic helper processes (Studio started with --studio-selftest). */
+function selftestPids() {
+  const pids = [];
+  for (const d of readdirSync("/proc")) {
+    if (!/^\d+$/.test(d)) continue;
+    try {
+      const cmd = readFileSync(`/proc/${d}/cmdline`, "utf8");
+      const state = readFileSync(`/proc/${d}/stat`, "utf8").split(") ")[1]?.[0];
+      if (cmd.includes("--studio-selftest") && state !== "Z") pids.push(Number(d));
+    } catch {
+      // process ended while scanning
+    }
+  }
+  return pids;
+}
+
 const byText = (tag, text) => `//${tag}[normalize-space()=${JSON.stringify(text)}]`;
 const bodyText = (s) => s.js("return document.body.innerText;");
 
@@ -266,6 +282,46 @@ try {
     await s2.waitFor(async () => /Shown in active lists/.test(await bodyText(s2)), "restored");
   });
 
+  await test("runner: live output streams into the console and the run succeeds", async () => {
+    await s2.route("#/projects/1");
+    await s2.waitText("h1", /^alpha$/);
+    await s2.click(byText("button", "Output test"));
+    await s2.waitFor(async () => /step 5\/30: working/.test(await bodyText(s2)), "streamed lines while running");
+    const mid = await bodyText(s2);
+    if (!/Running/.test(mid)) throw new Error("status should be Running while output streams");
+    if (!/1 run active/.test(mid)) throw new Error("sidebar should show the active run");
+    await s2.waitFor(async () => /Succeeded/.test(await bodyText(s2)) && /Finished in/.test(await bodyText(s2)), "success", 15000);
+    if (!/note 6: this line is on standard error/.test(await bodyText(s2))) throw new Error("stderr line missing");
+  });
+
+  await test("runner: one run per project, the UI stays usable, cancel stops the whole process tree", async () => {
+    await s2.click(byText("button", "Long task"));
+    await s2.waitFor(async () => /started helper process \d+/.test(await bodyText(s2)), "helper started");
+    await s2.waitFor(async () => selftestPids().length >= 2, "main task and helper running");
+    const disabled = await s2.js(
+      "return [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Output test')?.disabled;",
+    );
+    if (disabled !== true) throw new Error("a second task must be blocked while one runs");
+    // Navigate away and back while the process runs: the app must stay responsive.
+    await s2.route("#/");
+    await s2.waitText("h1", /^Dashboard$/);
+    if (!/1 run active/.test(await bodyText(s2))) throw new Error("indicator missing on dashboard");
+    await s2.route("#/projects/1");
+    await s2.waitFor(async () => /tick \d+/.test(await bodyText(s2)), "console reattached with live ticks");
+    await s2.click(byText("button", "Cancel"));
+    await s2.waitFor(async () => /Cancelled after/.test(await bodyText(s2)), "cancelled", 15000);
+    await s2.waitFor(async () => selftestPids().length === 0, "no helper process left", 5000);
+  });
+
+  await test("runner: a task that ignores interrupt is stopped by escalation", async () => {
+    await s2.click(byText("button", "Stubborn task"));
+    await s2.waitFor(async () => /ignoring interrupt signals/.test(await bodyText(s2)), "stubborn started");
+    await s2.click(byText("button", "Cancel"));
+    await s2.waitFor(async () => /Cancelled after/.test(await bodyText(s2)), "escalated cancel", 20000);
+    if (!/SIGTERM/.test(await bodyText(s2))) throw new Error("expected escalation to SIGTERM in the console");
+    await s2.waitFor(async () => selftestPids().length === 0, "no helper process left", 5000);
+  });
+
   await test("recently opened lists the project that was opened", async () => {
     await s2.route("#/");
     await s2.waitFor(async () => /Recently opened[\s\S]*Beta renamed/.test(await bodyText(s2)), "recent list");
@@ -276,6 +332,14 @@ try {
 } finally {
   await session?.quit();
   driver.kill();
+  for (const pid of selftestPids()) {
+    try {
+      process.kill(pid, "SIGKILL");
+      console.log(`  (cleaned up leftover helper ${pid})`);
+    } catch {
+      // already gone
+    }
+  }
   const realDbAfter = hash(REAL_DB);
   const untouched = realDbBefore === realDbAfter;
   results.push([untouched, "the real studio.db was not modified"]);

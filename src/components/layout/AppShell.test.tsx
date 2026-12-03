@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import AppShell from "./AppShell";
 import { ThemeProvider } from "../../lib/theme";
 import { ToastProvider } from "../ui";
-import { invokedCalls, mockInvoke } from "../../test/utils";
+import { emitTauriEvent, invokedCalls, makeRun, mockInvoke } from "../../test/utils";
 
 function renderShell(route = "/") {
   return render(
@@ -62,5 +62,16 @@ describe("App shell", () => {
     expect(screen.getByRole("navigation", { name: "Main" })).toHaveAttribute("data-collapsed", "true");
     await userEvent.keyboard("{Control>},{/Control}");
     expect(screen.getByText("settings page")).toBeInTheDocument();
+  });
+
+  it("shows an indicator while a run is active anywhere", async () => {
+    let active = [makeRun({ id: 4, projectId: 9, status: "running" })];
+    mockInvoke({ get_active_runs: () => active });
+    renderShell();
+    const indicator = await screen.findByRole("link", { name: "1 run active" });
+    expect(indicator).toHaveAttribute("href", "/projects/9");
+    active = [];
+    emitTauriEvent("run-state", makeRun({ id: 4, projectId: 9, status: "succeeded" }));
+    await waitFor(() => expect(screen.queryByRole("link", { name: "1 run active" })).not.toBeInTheDocument());
   });
 });

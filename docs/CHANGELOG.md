@@ -4,7 +4,19 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.2.0 (not a published release)._
+_Local build 0.3.0 (not a published release)._
+
+### Added (0.3.0)
+- **Process runner**: live output from running processes, Cancel (interrupt, then terminate, then kill, including child processes), one active run per project, run history with exit codes and durations, log files with secrets redacted.
+- Runner diagnostics on each project page: four harmless built-in tasks to try live output, cancelling, escalation and failures. They do not run Explainroo or touch project files.
+- Sidebar shows when a run is active, from any page.
+- Database backup before any schema upgrade (`backups/` next to `studio.db`).
+- E2E tests now run against the real app (12 scenarios).
+
+### Changed (0.3.0)
+- Runs still marked running after an unexpected exit are shown as Interrupted on the next start; active runs are stopped when Studio closes.
+
+_Local build 0.2.0:_
 
 ### Added
 - **Dashboard** (new start page) with real data from SQLite: project counts (total, active, archived, needing attention, templates), recently opened and recently added projects, scan folders, Explainroo detection with version. Production is shown as not tracked rather than invented.

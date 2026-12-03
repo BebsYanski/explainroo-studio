@@ -5,6 +5,7 @@ import { cn } from "../../lib/cn";
 import { useNarrow, useShortcuts } from "../../lib/hooks";
 import { loadStoredPreferences, readCachedPreference, savePreference } from "../../lib/preferences";
 import { Kbd, modKey } from "../ui";
+import { useActiveRuns } from "../../features/runs/hooks";
 
 const NARROW_PX = 960;
 
@@ -27,6 +28,7 @@ export default function AppShell() {
   const [userCollapsed, setUserCollapsed] = useState(() => readCachedPreference("sidebar_collapsed") === "true");
   // Narrow windows always use the icon rail; the user's choice returns when the window widens.
   const collapsed = narrow || userCollapsed;
+  const activeRuns = useActiveRuns();
 
   useEffect(() => {
     let alive = true;
@@ -102,6 +104,26 @@ export default function AppShell() {
           )}
         </div>
         <div className="flex flex-1 flex-col gap-0.5 p-2">{nav.map(item)}</div>
+        {activeRuns.length > 0 && (
+          <div className="px-2 pb-2">
+            <NavLink
+              to={`/projects/${activeRuns[0].projectId}`}
+              title={`${activeRuns.length} run${activeRuns.length === 1 ? "" : "s"} active`}
+              aria-label={`${activeRuns.length} run${activeRuns.length === 1 ? "" : "s"} active`}
+              className={cn(
+                "flex h-8 items-center gap-2.5 rounded-md bg-accent-soft text-xs font-medium text-accent",
+                collapsed ? "justify-center" : "px-2.5",
+              )}
+            >
+              <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-accent" aria-hidden />
+              {!collapsed && (
+                <span>
+                  {activeRuns.length} run{activeRuns.length === 1 ? "" : "s"} active
+                </span>
+              )}
+            </NavLink>
+          </div>
+        )}
         <div className="flex flex-col gap-0.5 border-t border-line p-2">
           {navBottom.map(item)}
           <button

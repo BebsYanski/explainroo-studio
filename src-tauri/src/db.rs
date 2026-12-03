@@ -106,11 +106,45 @@ pub fn open(path: &Path) -> Result<Db, AppError> {
     }
     let mut conn = Connection::open(path)?;
     conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")?;
+    backup_before_migration(&conn, path)?;
     migrate(&mut conn)?;
     Ok(Db {
         conn: Arc::new(Mutex::new(conn)),
         path: Arc::new(path.to_path_buf()),
     })
+}
+
+/// Before an existing database is upgraded, a consistent copy is written next to it
+/// (`backups/studio-v<old>-<timestamp>.db`). A brand-new database needs no backup.
+/// If the copy cannot be made, the upgrade does not run.
+fn backup_before_migration(conn: &Connection, path: &Path) -> Result<Option<PathBuf>, AppError> {
+    let current = user_version(conn)?;
+    if current == 0 || current >= MIGRATIONS.len() {
+        return Ok(None);
+    }
+    let dir = path
+        .parent()
+        .map(|d| d.join("backups"))
+        .ok_or_else(|| AppError::Invalid("database path has no folder".into()))?;
+    std::fs::create_dir_all(&dir)?;
+    let stamp: String =
+        conn.query_row("SELECT strftime('%Y%m%d-%H%M%S', 'now')", [], |r| r.get(0))?;
+    let target = dir.join(format!("studio-v{current}-{stamp}.db"));
+    if target.exists() {
+        return Err(AppError::Invalid(format!(
+            "backup {} already exists",
+            target.display()
+        )));
+    }
+    let text = target
+        .to_str()
+        .ok_or_else(|| AppError::Invalid("backup path is not valid UTF-8".into()))?;
+    conn.execute("VACUUM INTO ?1", [text]).map_err(|e| {
+        AppError::Invalid(format!(
+            "could not back up the database before upgrading it: {e}"
+        ))
+    })?;
+    Ok(Some(target))
 }
 
 fn user_version(conn: &Connection) -> Result<usize, AppError> {
@@ -247,6 +281,59 @@ mod tests {
         assert_eq!(db.schema_version().unwrap(), MIGRATIONS.len());
         assert_eq!(db.all_settings().unwrap()["explainroo_path"], "/x");
         assert!(db.list_projects().unwrap().is_empty());
+    }
+
+    #[test]
+    fn upgrading_an_existing_database_writes_a_backup_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("studio.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(MIGRATIONS[0]).unwrap();
+            conn.execute_batch(MIGRATIONS[1]).unwrap();
+            conn.execute_batch(
+                "INSERT INTO projects (path, display_name) VALUES ('/p', 'kept');
+                 PRAGMA user_version = 2;",
+            )
+            .unwrap();
+        }
+        let db = open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), MIGRATIONS.len());
+        let backups: Vec<_> = std::fs::read_dir(dir.path().join("backups"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(backups.len(), 1);
+        let name = backups[0]
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        assert!(name.starts_with("studio-v2-"), "{name}");
+        // The backup is a complete, readable copy of the old schema and data.
+        let copy = Connection::open(&backups[0]).unwrap();
+        let v: i64 = copy
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        let n: String = copy
+            .query_row("SELECT display_name FROM projects", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!((v, n.as_str()), (2, "kept"));
+        // Opening again (already current) makes no further backup.
+        drop(db);
+        open(&path).unwrap();
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("backups"))
+                .unwrap()
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_new_database_needs_no_backup() {
+        let (dir, _db) = fresh();
+        assert!(!dir.path().join("nested/backups").exists());
     }
 
     #[test]

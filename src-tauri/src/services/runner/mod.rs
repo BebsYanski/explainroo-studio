@@ -377,6 +377,12 @@ impl Runner {
         }
 
         let cancelled = act.cancel_requested.load(Ordering::SeqCst);
+        // Group members that got the same signal may need a moment to exit and be reaped; only
+        // processes still there after that count as leftovers.
+        let settle = Instant::now() + Duration::from_millis(300);
+        while process::group_alive(act.pid) && Instant::now() < settle {
+            thread::sleep(Duration::from_millis(20));
+        }
         if process::group_alive(act.pid) {
             if cancelled {
                 act.push(

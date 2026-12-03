@@ -1,6 +1,6 @@
 # Explainroo Studio: Implementation Progress (restore point)
 
-Last updated: 2026-12-03, M3.4 UI foundation and dashboard. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
+Last updated: 2026-12-03, M4.1 process runner. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
 
 ## Working agreement (since 2026-12-03)
 - Claude Code is the primary implementation agent (CLAUDE.md section 1): it edits, builds, tests, packages and commits directly, and reports real results only. The owner reviews builds and makes product, security, cost and irreversible decisions.
@@ -17,7 +17,8 @@ Last updated: 2026-12-03, M3.4 UI foundation and dashboard. Governing brief: `CL
 | M3.2 detail, rename, archive, note, open folder | Done (UI partly owner-verified) | commit 7dd4429; component tests |
 | M3.3 engineering baseline | Done | this cycle, see below |
 | M3.4 UI foundation + dashboard | Done | see below |
-| M4.1 runner core | Next (libc dependency already added) | roadmap |
+| M4.1 runner core | Done | see below |
+| M4.2 environment and diagnostics | Next | roadmap |
 
 ## Takeover audit (2026-12-03)
 **Implemented and working:** Tauri 2 + React 19 + TS + Vite 8 + Tailwind 4; Rust-owned SQLite (rusqlite, WAL, `user_version` migrations, schema v2); settings allowlist; read-only scanner (no symlinks, depth 8, caps, skip lists); import with canonical paths and `ON CONFLICT DO NOTHING`; detail page; display-name rename, archive flag, note; `missing` flag; native folder pickers in Rust (UI never supplies paths to register).
@@ -43,7 +44,8 @@ Last updated: 2026-12-03, M3.4 UI foundation and dashboard. Governing brief: `CL
 Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/node` without npm). Rust 1.100.0. libwebkit2gtk-4.1-dev 2.52.6. ffmpeg/ffprobe `/usr/bin`. Chrome `/usr/bin/google-chrome`. No `gh` CLI, no `WebKitWebDriver`. Explainroo still 0.5.0 (`v0.5.0-1-g1916129`), working tree clean.
 
 ## Known limitations
-- E2E suite exists but has not run yet (needs `webkitgtk-webdriver`).
+- E2E runs on Linux only (tauri-driver has no macOS support; Windows needs Edge WebDriver, not set up).
+- Runner cancellation on Windows is implemented (taskkill /T) but untested.
 - CSP is still `null` (template default). Tightening it needs a way to verify the running webview; scheduled with E2E.
 - Windows canonical paths carry the `\\?\` prefix; must be normalised (e.g. `dunce`) before Windows users register projects.
 - Studio cannot see Explainroo commands started from a terminal (see ARCHITECTURE addendum M3.2).
@@ -57,8 +59,16 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
 - E2E suite written (`npm run test:e2e`, 8 scenarios + real-DB-untouched assertion). **Not yet run**: needs `sudo apt install webkitgtk-webdriver` (owner; Claude has no sudo). `tauri-driver` 2.x installed in `~/.cargo/bin`.
 - GitHub: pushed to the private repo `BebsYanski/explainroo-studio`. CI results cannot be read from here (no `gh`/token).
 
+## M4.1 process runner (2026-12-03)
+- Restructure into `commands/` + `services/` (own commit, no behaviour change).
+- Runner with process groups, live batched output, redaction, capped logs, SIGINT/SIGTERM/SIGKILL escalation, one active run per project, runs table (migration 3), interrupted sweep, stop-on-exit. Built-in harmless diagnostic tasks via `--studio-selftest`.
+- Pre-migration database backup (`backups/studio-v<old>-<time>.db`).
+- UI: runner diagnostics card with live console (copy, cancel, follow/jump to latest, elapsed time, exit code, summary), recent runs, sidebar active-run indicator.
+- Tests: Rust 57 (runner 16: streams, failure, missing program, per-project lock, non-blocking start, live streaming, grandchild kill, escalation, double cancel, lingering grandchild, redaction, log cap, interrupted sweep, shutdown, listing; plus output, tasks, backup). Frontend 55 in 12 files. E2E 12/12 against the release binary (3 new runner scenarios, `/proc` check that no helper survives a cancel).
+- E2E first ran this cycle (driver installed by the owner); fixed two test-client bugs (W3C element key, visible-text vs textContent).
+
 ## Next step
-M4.1 runner core. See `docs/PRODUCT_ROADMAP.md`.
+M4.2 environment locator and diagnostics page. See `docs/PRODUCT_ROADMAP.md`.
 
 ## History (pre-takeover verification notes)
 

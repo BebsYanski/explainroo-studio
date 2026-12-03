@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 export interface DbInfo {
   path: string;
@@ -142,3 +143,76 @@ export interface Dashboard {
 }
 export const getDashboard = () => invoke<Dashboard>("get_dashboard");
 export const markProjectOpened = (id: number) => invoke<void>("mark_project_opened", { id });
+
+// ---- M4.1: process runs ----
+export type RunStatus = "running" | "succeeded" | "failed" | "findings" | "cancelled" | "interrupted" | "unverified";
+export type OutputStream = "stdout" | "stderr" | "studio";
+export interface OutputLine {
+  seq: number;
+  stream: OutputStream;
+  text: string;
+}
+export interface RunRecord {
+  id: number;
+  projectId: number;
+  mode: string;
+  stage: string;
+  argv: string[];
+  status: RunStatus;
+  exitCode: number | null;
+  startedAt: string;
+  finishedAt: string | null;
+  durationMs: number | null;
+  logTruncated: boolean;
+  summary: string | null;
+  cancelRequested: boolean;
+}
+export interface RunOutput {
+  run: RunRecord;
+  lines: OutputLine[];
+  firstSeq: number;
+  truncated: boolean;
+  active: boolean;
+}
+export interface TaskInfo {
+  id: string;
+  label: string;
+  description: string;
+}
+export interface RunOutputEvent {
+  runId: number;
+  lines: OutputLine[];
+}
+
+export const listRunnerTasks = () => invoke<TaskInfo[]>("list_runner_tasks");
+export const startRun = (projectId: number, task: string) => invoke<RunRecord>("start_run", { projectId, task });
+export const cancelRun = (runId: number) => invoke<RunRecord>("cancel_run", { runId });
+export const listRuns = (projectId: number, limit = 10) => invoke<RunRecord[]>("list_runs", { projectId, limit });
+export const getActiveRuns = () => invoke<RunRecord[]>("get_active_runs");
+export const getRunOutput = (runId: number) => invoke<RunOutput>("get_run_output", { runId });
+
+/** Subscribes to run output batches from Rust. Returns an unsubscribe function. */
+export function onRunOutput(cb: (e: RunOutputEvent) => void): () => void {
+  return subscribe<RunOutputEvent>("run-output", cb);
+}
+/** Subscribes to run state changes (started, cancel requested, finished). */
+export function onRunState(cb: (r: RunRecord) => void): () => void {
+  return subscribe<RunRecord>("run-state", cb);
+}
+
+function subscribe<T>(event: string, cb: (payload: T) => void): () => void {
+  let unlisten: (() => void) | null = null;
+  let cancelled = false;
+  listen<T>(event, (e) => cb(e.payload))
+    .then((u) => {
+      if (cancelled) u();
+      else unlisten = u;
+    })
+    .catch(() => {
+      // Not running inside Tauri (e.g. a plain browser): no live events.
+    });
+  return () => {
+    cancelled = true;
+    unlisten?.();
+  };
+}

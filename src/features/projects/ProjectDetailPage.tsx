@@ -38,6 +38,7 @@ import { useAsync } from "../../lib/hooks";
 import { absoluteTime } from "../../lib/format";
 import { cn } from "../../lib/cn";
 import { LifecycleBadge, NOT_STARTED_HINT, ProductionStatusDot, ProjectFlags } from "./status";
+import { DiagnosticsCard } from "../runs/DiagnosticsCard";
 
 const paidText: Record<PaidVoice, string> = {
   no: "No paid voice found in video.json",
@@ -232,6 +233,8 @@ export default function ProjectDetailPage() {
               </div>
             </dl>
           </Card>
+
+          <DiagnosticsCard projectId={project.id} disabled={!detail.available} />
 
           <Card>
             <CardHeader title="video.json" icon={<FileJson size={16} />} description="Read-only summary" />
