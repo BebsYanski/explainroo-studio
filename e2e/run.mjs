@@ -21,7 +21,7 @@ const APP = join(ROOT, "src-tauri/target/release/explainroo-studio");
 const DRIVER = process.env.TAURI_DRIVER ?? join(homedir(), ".cargo/bin/tauri-driver");
 const PORT = 4444;
 const BASE = `http://127.0.0.1:${PORT}`;
-const ELEMENT = "element-6066-11e4-a52f-4f8b4f6f4f6f";
+const ELEMENT = "element-6066-11e4-a52e-4f735466cecf"; // W3C WebDriver element key
 const REAL_DB = join(homedir(), ".local/share/com.yan.explainroostudio/studio.db");
 
 // ---------- preflight ----------
@@ -114,8 +114,11 @@ class Session {
     if (clear) await wd("POST", this.p(`/element/${el}/clear`), {});
     await wd("POST", this.p(`/element/${el}/value`), { text });
   }
+  // textContent, not WebDriver "visible text": WebKitWebDriver reports "" for elements styled
+  // with overflow:hidden + ellipsis (Tailwind `truncate`), although they render normally.
   async text(selector) {
-    return wd("GET", this.p(`/element/${await this.find(selector)}/text`));
+    const el = await this.find(selector);
+    return (await this.js("return arguments[0].textContent.trim();", { [ELEMENT]: el })) ?? "";
   }
   async js(script, ...args) {
     return wd("POST", this.p("/execute/sync"), { script, args });
@@ -163,6 +166,16 @@ async function test(name, fn) {
   } catch (e) {
     results.push([false, name, e]);
     console.log(`  FAIL ${name}\n       ${e.message}`);
+    // Keep evidence: a screenshot and the visible text of the failing screen.
+    if (session) {
+      const shot = await wd("GET", session.p("/screenshot")).catch(() => null);
+      const dir = process.env.E2E_ARTIFACTS ?? join(ROOT, "e2e/failures");
+      mkdirSync(dir, { recursive: true });
+      const base = join(dir, name.replace(/[^a-z0-9]+/gi, "-").slice(0, 60));
+      if (shot) writeFileSync(base + ".png", Buffer.from(shot, "base64"));
+      writeFileSync(base + ".txt", String(await bodyText(session).catch(() => "")));
+      console.log(`       evidence: ${base}.png`);
+    }
   }
 }
 

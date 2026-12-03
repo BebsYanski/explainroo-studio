@@ -43,3 +43,6 @@ secrets/
 *.webm
 *.wav
 tmp/
+
+# E2E failure evidence
+e2e/failures/
