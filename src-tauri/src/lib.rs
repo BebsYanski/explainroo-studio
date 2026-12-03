@@ -23,6 +23,7 @@ pub fn run() {
             )?;
             app.manage(database);
             app.manage(runner);
+            app.manage(services::environment::EnvironmentCache::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -48,7 +49,14 @@ pub fn run() {
             commands::runs::list_runs,
             commands::runs::get_active_runs,
             commands::runs::get_run_output,
-            commands::projects::mark_project_opened
+            commands::projects::mark_project_opened,
+            commands::projects::open_project_in_editor,
+            commands::environment::get_environment,
+            commands::environment::set_tool_path,
+            commands::environment::choose_tool_path,
+            commands::environment::set_explainroo_folder,
+            commands::environment::choose_explainroo_folder,
+            commands::environment::run_explainroo_doctor
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -998,6 +998,7 @@ dependencies = [
 name = "explainroo-studio"
 version = "0.3.0"
 dependencies = [
+ "dunce",
  "libc",
  "regex",
  "rusqlite",

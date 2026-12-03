@@ -1,6 +1,7 @@
 //! Scan folders, project registration and project metadata.
 
 use crate::db::{AppError, Db};
+use crate::services::environment::EnvironmentCache;
 use crate::services::projects::detail::{self, Detail};
 use crate::services::projects::scan::{self, ScanResult};
 use crate::services::projects::{ImportOutcome, Project, ScanRoot};
@@ -143,4 +144,43 @@ pub async fn open_project_folder(
 #[tauri::command]
 pub async fn mark_project_opened(db: State<'_, Db>, id: i64) -> Result<(), AppError> {
     db.mark_opened(id)
+}
+
+/// Opens the project folder in Visual Studio Code (detected). Argument-based, no shell; the editor
+/// is started detached and Studio does not wait for it.
+#[tauri::command]
+pub async fn open_project_in_editor(
+    db: State<'_, Db>,
+    cache: State<'_, EnvironmentCache>,
+    id: i64,
+) -> Result<(), AppError> {
+    let project = db.get_project(id)?;
+    if !detail::is_available(std::path::Path::new(&project.path)) {
+        return Err(AppError::Invalid(
+            "the project folder is missing".to_string(),
+        ));
+    }
+    let settings = db.all_settings()?;
+    let cache = cache.inner().clone();
+    let env = tauri::async_runtime::spawn_blocking(move || cache.get_or_build(&settings, false))
+        .await
+        .map_err(|e| AppError::Invalid(format!("environment check failed: {e}")))??;
+    let code = env
+        .tools
+        .iter()
+        .find(|t| t.id == "vscode")
+        .and_then(|t| t.path.clone())
+        .ok_or_else(|| AppError::Invalid("Visual Studio Code was not found.".into()))?;
+    let mut child = std::process::Command::new(code)
+        .arg(&project.path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| AppError::Invalid(format!("could not start VS Code: {e}")))?;
+    // Reap the launcher when it exits so it does not linger as a zombie.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }

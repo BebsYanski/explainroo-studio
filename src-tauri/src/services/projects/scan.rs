@@ -102,7 +102,7 @@ pub fn scan_roots(roots: &[String]) -> ScanResult {
 
     for root in roots {
         let root_path = Path::new(root);
-        let canon = match fs::canonicalize(root_path) {
+        let canon = match dunce::canonicalize(root_path) {
             Ok(p) => p,
             Err(e) => {
                 summary
@@ -264,7 +264,7 @@ pub fn inspect_project_dir(input: &str) -> Result<Inspected, String> {
     if !given.is_absolute() {
         return Err("path must be absolute".to_string());
     }
-    let canon = fs::canonicalize(given).map_err(|e| format!("cannot open folder: {e}"))?;
+    let canon = dunce::canonicalize(given).map_err(|e| format!("cannot open folder: {e}"))?;
     let meta = fs::symlink_metadata(&canon).map_err(|e| format!("cannot read folder: {e}"))?;
     if !meta.is_dir() {
         return Err("not a folder".to_string());
@@ -462,7 +462,7 @@ mod tests {
         let info = inspect_project_dir(&messy).unwrap();
         assert_eq!(
             info.canonical_path,
-            fs::canonicalize(t.path().join("p"))
+            dunce::canonicalize(t.path().join("p"))
                 .unwrap()
                 .display()
                 .to_string()

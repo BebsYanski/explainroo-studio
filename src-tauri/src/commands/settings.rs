@@ -1,6 +1,7 @@
 //! Settings and database information.
 
 use crate::db::{AppError, Db};
+use crate::services::environment::EnvironmentCache;
 use serde::Serialize;
 use std::collections::HashMap;
 use tauri::State;
@@ -18,8 +19,17 @@ pub fn get_settings(db: State<'_, Db>) -> Result<HashMap<String, String>, AppErr
 }
 
 #[tauri::command]
-pub fn set_setting(db: State<'_, Db>, key: String, value: String) -> Result<(), AppError> {
-    db.set_setting(&key, &value)
+pub fn set_setting(
+    db: State<'_, Db>,
+    cache: State<'_, EnvironmentCache>,
+    key: String,
+    value: String,
+) -> Result<(), AppError> {
+    db.set_setting(&key, &value)?;
+    if key == "explainroo_path" {
+        cache.invalidate();
+    }
+    Ok(())
 }
 
 #[tauri::command]

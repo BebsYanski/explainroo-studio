@@ -195,6 +195,23 @@ impl Db {
         Ok(map)
     }
 
+    /// For values validated elsewhere (tool paths): skips the UI allowlist.
+    pub(crate) fn put_setting(&self, key: &str, value: &str) -> Result<(), AppError> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+            rusqlite::params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn delete_setting(&self, key: &str) -> Result<(), AppError> {
+        let conn = self.lock()?;
+        conn.execute("DELETE FROM settings WHERE key = ?1", [key])?;
+        Ok(())
+    }
+
     pub fn set_setting(&self, key: &str, value: &str) -> Result<(), AppError> {
         if !ALLOWED_KEYS.contains(&key) {
             return Err(AppError::Invalid(format!("unknown setting: {key}")));

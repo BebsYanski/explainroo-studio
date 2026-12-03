@@ -106,7 +106,7 @@ impl Db {
     }
 
     pub fn add_scan_root(&self, path: &Path) -> Result<ScanRoot, AppError> {
-        let canon = std::fs::canonicalize(path)
+        let canon = dunce::canonicalize(path)
             .map_err(|e| AppError::Invalid(format!("cannot open folder: {e}")))?;
         if !std::fs::symlink_metadata(&canon)?.is_dir() {
             return Err(AppError::Invalid("not a folder".to_string()));
@@ -393,7 +393,7 @@ mod tests {
         assert_eq!(list[0].video_title.as_deref(), Some("Demo"));
         assert_eq!(
             list[0].path,
-            fs::canonicalize(&p).unwrap().display().to_string()
+            dunce::canonicalize(&p).unwrap().display().to_string()
         );
     }
 
