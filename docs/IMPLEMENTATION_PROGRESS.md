@@ -1,6 +1,6 @@
 # Explainroo Studio: Implementation Progress (restore point)
 
-Last updated: 2026-12-03, M4.1 process runner. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
+Last updated: 2026-12-03, M4.2 environment and diagnostics. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
 
 ## Working agreement (since 2026-12-03)
 - Claude Code is the primary implementation agent (CLAUDE.md section 1): it edits, builds, tests, packages and commits directly, and reports real results only. The owner reviews builds and makes product, security, cost and irreversible decisions.
@@ -18,7 +18,8 @@ Last updated: 2026-12-03, M4.1 process runner. Governing brief: `CLAUDE.md` (rep
 | M3.3 engineering baseline | Done | this cycle, see below |
 | M3.4 UI foundation + dashboard | Done | see below |
 | M4.1 runner core | Done | see below |
-| M4.2 environment and diagnostics | Next | roadmap |
+| M4.2 environment and diagnostics | Done | see below |
+| M4.3 stages, verification, cost gate | Next | roadmap |
 
 ## Takeover audit (2026-12-03)
 **Implemented and working:** Tauri 2 + React 19 + TS + Vite 8 + Tailwind 4; Rust-owned SQLite (rusqlite, WAL, `user_version` migrations, schema v2); settings allowlist; read-only scanner (no symlinks, depth 8, caps, skip lists); import with canonical paths and `ON CONFLICT DO NOTHING`; detail page; display-name rename, archive flag, note; `missing` flag; native folder pickers in Rust (UI never supplies paths to register).
@@ -67,8 +68,14 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
 - Tests: Rust 57 (runner 16: streams, failure, missing program, per-project lock, non-blocking start, live streaming, grandchild kill, escalation, double cancel, lingering grandchild, redaction, log cap, interrupted sweep, shutdown, listing; plus output, tasks, backup). Frontend 55 in 12 files. E2E 12/12 against the release binary (3 new runner scenarios, `/proc` check that no helper survives a cancel).
 - E2E first ran this cycle (driver installed by the owner); fixed two test-client bugs (W3C element key, visible-text vs textContent).
 
+## M4.2 environment and diagnostics (2026-12-03)
+- Diagnostics page: Explainroo folder (choose, suggestion, typed path; version vs tested 0.5.0), Node/FFmpeg/ffprobe/Chrome/VS Code with versions, Detected vs Chosen, Confirm / Choose / Use detection, all Node copies with "Use this", platform remedies, `explainroo doctor --json`, copyable report. Dashboard shows dependency status; Settings links here; project page has Open in VS Code.
+- On the owner's machine: Node v22.23.3 (nvm default, 5 copies found), FFmpeg/ffprobe 8.0.1, Chrome 156, VS Code; real doctor: all checks passed in 369 ms; Explainroo repo unchanged.
+- Tests: Rust 69 (probe timeout/kill, version parsing, Node selection rules, doctor parsing incl. garbage and redaction, tool path validation, child PATH). Frontend 67 in 13 files. E2E 14/14 (new: folder detection, real tool detection with confirm/clear, unreadable doctor output = failure).
+- E2E found a real usability bug: toasts covered the last button on a page; fixed with bottom padding.
+
 ## Next step
-M4.2 environment locator and diagnostics page. See `docs/PRODUCT_ROADMAP.md`.
+M4.3 stage definitions, verification engine, cost gate, preflight (confirmed Node, version acknowledgement, external-process detection). See `docs/PRODUCT_ROADMAP.md`.
 
 ## History (pre-takeover verification notes)
 

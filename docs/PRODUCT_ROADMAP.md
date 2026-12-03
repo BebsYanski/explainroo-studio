@@ -25,8 +25,8 @@ Legend: **Done** · **Next** · Planned · Proposed (needs owner decision) · Id
 | ID | Milestone | State |
 |---|---|---|
 | M4.1 | **Done.** Runner core: argv-only spawn, own process group, streamed stdout/stderr via Channel, per-run log file with cap, SIGINT→SIGTERM→SIGKILL cancel, per-project mutex, `runs` table + startup `interrupted` sweep. Tested only on harmless commands (`sleep`, `echo`, a child that spawns grandchildren). Includes the planned `commands/`+`services/` restructure. | **Done** |
-| M4.2 | **Next.** Environment locator (Explainroo dir, nvm node scan, ffmpeg/ffprobe, Chrome), `doctor --json`, version pin check, Diagnostics page with remediation text. Windows path normalisation (`dunce`). | Planned |
-| M4.3 | Stage definitions as data, verification engine, cost gate (fixtures copied from real output). External-process detection before runs (owner works in the terminal in parallel). | Planned |
+| M4.2 | **Done.** Environment locator (Explainroo dir, nvm node scan, ffmpeg/ffprobe, Chrome), `doctor --json`, version pin check, Diagnostics page with remediation text. Windows path normalisation (`dunce`). | **Done** |
+| M4.3 | **Next.** Stage definitions as data, verification engine, cost gate (fixtures copied from real output). External-process detection before runs (owner works in the terminal in parallel). | Planned |
 | M4.4 | Execution console UI: live log, stream tags, copy/save, exit code, duration, cancel state. | Planned |
 | M4.5 | Create project via `explainroo init` (scratch directory only). | Planned |
 
@@ -62,7 +62,7 @@ Linux `.deb` + AppImage (built locally now), Windows NSIS/MSI and macOS DMG via 
 | **E2E UI tests** with `tauri-driver` + `webkitgtk-webdriver` | UI regressions only caught by hand | Real click-through tests; enables safe CSP tightening | Medium | Owner installs the driver package | High, **Done: 12 scenarios, passing** |
 | **Spend panel** from `history --json` (`spend.usd`, unknown prices) | Paid voice cost is invisible until after a run | Transparent costs on dashboard and before runs, no invented prices | Low (after M4.3) | None | High, Planned with M4.3 |
 | **Scan-root watcher** (notify new projects) | Owner creates projects in the terminal | New projects appear as candidates without a manual rescan | Medium | File watcher limits on large trees | Medium, Idea |
-| **"Open in VS Code"** with detected `code` binary (snap aware) | Context switch to editor | One click from project | Low | Snap env leakage (see dev.sh) | Medium, Planned M4.2 |
+| **"Open in VS Code"** with detected `code` binary | Context switch to editor | One click from project | Low | Snap env leakage (see dev.sh) | **Done (M4.2)** |
 | **Per-project activity timeline** (runs, renames, archive) | "What happened to this project?" | Audit trail | Low | DB growth (small) | Medium, Idea |
 | **Script readability metrics** (words/min, scene lengths from `voice --estimate`) | Pacing problems found late | Early feedback, free | Low | Estimate is ~2% off; show as estimate | Medium, Idea |
 | LLM-assisted script review (provider adapter) | Writing quality | Faster iteration | High | Cost, privacy; needs Phase F | Low, Idea |

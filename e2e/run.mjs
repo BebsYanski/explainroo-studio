@@ -107,7 +107,10 @@ class Session {
     throw new Error(`not found: ${selector} (${last?.message})`);
   }
   async click(selector) {
-    await wd("POST", this.p(`/element/${await this.find(selector)}/click`), {});
+    const el = await this.find(selector);
+    // Centre the target first so fixed overlays (toasts in the corner) cannot cover it.
+    await this.js("arguments[0].scrollIntoView({ block: 'center', inline: 'center' });", { [ELEMENT]: el });
+    await wd("POST", this.p(`/element/${el}/click`), {});
   }
   async type(selector, text, { clear = false } = {}) {
     const el = await this.find(selector);
@@ -217,15 +220,35 @@ try {
     if (!existsSync(dbPath)) throw new Error("isolated database was not created at " + dbPath);
   });
 
-  await test("settings: saving the Explainroo folder runs the read-only detection", async () => {
-    await s.click(byText("a", "Settings"));
-    await s.waitText("h1", /^Settings$/);
-    await s.type("#explainroo-path", fakeExplainroo, { clear: true });
-    await s.click("form button[type=submit]");
-    await s.waitFor(async () => /Explainroo found, version 9\.9\.9-e2e/.test(await bodyText(s)), "detection result");
+  await test("diagnostics: saving the Explainroo folder runs the read-only detection", async () => {
+    await s.click(byText("a", "Diagnostics"));
+    await s.waitText("h1", /^Diagnostics$/);
+    await s.waitFor(async () => /Location not set/.test(await bodyText(s)), "not configured yet");
+    await s.type("#explainroo-path", fakeExplainroo + "\uE007");
+    await s.waitFor(async () => /version 9\.9\.9-e2e/.test(await bodyText(s)), "detection result");
+    if (!/Untested version \(tested with 0\.5\.0\)/.test(await bodyText(s))) throw new Error("expected an untested-version warning");
+  });
+
+  await test("diagnostics: real tools are detected; confirming and clearing a choice works", async () => {
+    const t = await bodyText(s);
+    for (const label of ["Node.js", "FFmpeg", "ffprobe", "Chrome / Chromium", "Visual Studio Code"]) {
+      if (!t.includes(label)) throw new Error(`missing tool row: ${label}`);
+    }
+    await s.click(`//li[@aria-label='FFmpeg']//button[normalize-space()='Confirm']`);
+    await s.waitFor(async () => /Chosen in Studio/.test(await s.text("li[aria-label='FFmpeg']")), "ffmpeg pinned");
+    await s.click(`//li[@aria-label='FFmpeg']//button[normalize-space()='Use detection']`);
+    await s.waitFor(async () => /Detected/.test(await s.text("li[aria-label='FFmpeg']")), "back to detection");
+  });
+
+  await test("diagnostics: unreadable doctor output is reported as a failure, never a pass", async () => {
+    await s.click(byText("button", "Run doctor"));
+    await s.waitFor(async () => /Could not read doctor's answer/.test(await bodyText(s)), "doctor error", 20000);
+    if (/All checks passed/.test(await bodyText(s))) throw new Error("must not report success");
   });
 
   await test("theme and sidebar preferences change the UI", async () => {
+    await s.click(byText("a", "Settings"));
+    await s.waitText("h1", /^Settings$/);
     await s.click(`//*[@role='radio' and normalize-space()='Light']`);
     await s.waitFor(async () => !(await s.js("return document.documentElement.classList.contains('dark');")), "light theme");
     await s.click("button[aria-label='Collapse sidebar']");

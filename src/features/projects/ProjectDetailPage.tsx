@@ -4,6 +4,7 @@ import {
   Archive,
   ArchiveRestore,
   ChevronLeft,
+  Code2,
   FileJson,
   FolderOpen,
   HardDrive,
@@ -28,7 +29,9 @@ import {
   errorMessage,
   getProjectDetail,
   markProjectOpened,
+  getEnvironment,
   openProjectFolder,
+  openProjectInEditor,
   renameProject,
   setProjectArchived,
   setProjectDescription,
@@ -64,6 +67,17 @@ export default function ProjectDetailPage() {
   const [nameDraft, setNameDraft] = useState("");
   const [descDraft, setDescDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState<"name" | "note" | "archive" | null>(null);
+
+  const [hasEditor, setHasEditor] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    getEnvironment(false)
+      .then((env) => alive && setHasEditor(env.tools.some((t) => t.id === "vscode" && t.state === "ready")))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Opening the page counts as opening the project (for "recently opened"). Failure is harmless.
   useEffect(() => {
@@ -191,6 +205,15 @@ export default function ProjectDetailPage() {
           <Button icon={<FolderOpen size={15} />} onClick={openFolder} disabled={!detail.available}>
             Open folder
           </Button>
+          {hasEditor && (
+            <Button
+              icon={<Code2 size={15} />}
+              disabled={!detail.available}
+              onClick={() => openProjectInEditor(id).catch((e) => push("error", errorMessage(e)))}
+            >
+              Open in VS Code
+            </Button>
+          )}
           <Button
             icon={project.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
             loading={saving === "archive"}

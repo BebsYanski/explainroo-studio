@@ -132,6 +132,7 @@ export interface ExplainrooStatus {
   state: ExplainrooState;
   version: string | null;
   detail: string | null;
+  nodeRequirement: string | null;
 }
 export interface Dashboard {
   counts: ProjectCounts;
@@ -139,6 +140,7 @@ export interface Dashboard {
   recentlyAdded: Project[];
   scanRootCount: number;
   explainroo: ExplainrooStatus;
+  dependencies: DependencyBrief[];
   production: { tracked: boolean; runsRecorded: number };
 }
 export const getDashboard = () => invoke<Dashboard>("get_dashboard");
@@ -216,3 +218,71 @@ function subscribe<T>(event: string, cb: (payload: T) => void): () => void {
     unlisten?.();
   };
 }
+
+// ---- M4.2: environment and diagnostics ----
+export type ToolState = "ready" | "warning" | "missing";
+export type ToolSource = "configured" | "detected" | "notFound";
+export interface ToolCandidate {
+  path: string;
+  version: string | null;
+  label: string;
+  meetsRequirement: boolean;
+}
+export interface ToolStatus {
+  id: "node" | "ffmpeg" | "ffprobe" | "chrome" | "vscode";
+  label: string;
+  purpose: string;
+  required: boolean;
+  state: ToolState;
+  source: ToolSource;
+  path: string | null;
+  version: string | null;
+  detail: string;
+  remedy: string | null;
+  candidates: ToolCandidate[];
+}
+export interface ExplainrooInfo extends ExplainrooStatus {
+  testedVersion: string;
+  versionMatches: boolean | null;
+  suggestion: string | null;
+  remedy: string | null;
+}
+export interface EnvironmentReport {
+  explainroo: ExplainrooInfo;
+  tools: ToolStatus[];
+  platform: string;
+  durationMs: number;
+  readyToRun: boolean;
+}
+export interface DoctorCheck {
+  name: string;
+  state: string | null;
+  ok: boolean;
+  detail: string | null;
+  info: boolean;
+}
+export interface DoctorReport {
+  ok: boolean;
+  exitCode: number | null;
+  checks: DoctorCheck[];
+  command: string[];
+  durationMs: number;
+  error: string | null;
+}
+export interface DependencyBrief {
+  id: string;
+  label: string;
+  state: ToolState;
+  required: boolean;
+}
+
+/** Tools whose path the user can choose (VS Code is detection-only). */
+export const CONFIGURABLE_TOOLS = ["node", "ffmpeg", "ffprobe", "chrome"] as const;
+
+export const getEnvironment = (refresh = false) => invoke<EnvironmentReport>("get_environment", { refresh });
+export const setToolPath = (tool: string, path: string | null) => invoke<EnvironmentReport>("set_tool_path", { tool, path });
+export const chooseToolPath = (tool: string) => invoke<EnvironmentReport | null>("choose_tool_path", { tool });
+export const setExplainrooFolder = (path: string) => invoke<EnvironmentReport>("set_explainroo_folder", { path });
+export const chooseExplainrooFolder = () => invoke<EnvironmentReport | null>("choose_explainroo_folder");
+export const runExplainrooDoctor = () => invoke<DoctorReport>("run_explainroo_doctor");
+export const openProjectInEditor = (id: number) => invoke<void>("open_project_in_editor", { id });

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Clapperboard, FolderKanban, Info, LayoutDashboard, PanelLeftClose, PanelLeftOpen, Settings } from "lucide-react";
+import { Clapperboard, FolderKanban, Info, LayoutDashboard, PanelLeftClose, PanelLeftOpen, Settings, Stethoscope } from "lucide-react";
 import { cn } from "../../lib/cn";
 import { useNarrow, useShortcuts } from "../../lib/hooks";
 import { loadStoredPreferences, readCachedPreference, savePreference } from "../../lib/preferences";
@@ -14,6 +14,7 @@ const nav = [
   { to: "/projects", label: "Projects", icon: FolderKanban, end: false },
 ];
 const navBottom = [
+  { to: "/diagnostics", label: "Diagnostics", icon: Stethoscope, end: false },
   { to: "/settings", label: "Settings", icon: Settings, end: false },
   { to: "/about", label: "About", icon: Info, end: false },
 ];
@@ -148,7 +149,8 @@ export default function AppShell() {
         </div>
       </nav>
       <main className="min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-6xl px-5 py-6 lg:px-8">
+        {/* Bottom padding keeps the last controls scrollable clear of the toast stack. */}
+        <div className="mx-auto w-full max-w-6xl px-5 pt-6 pb-40 lg:px-8">
           <Outlet />
         </div>
       </main>

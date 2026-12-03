@@ -15,6 +15,7 @@ import {
   XCircle,
 } from "lucide-react";
 import {
+  Badge,
   Button,
   Card,
   CardBody,
@@ -26,7 +27,14 @@ import {
   Skeleton,
   useToast,
 } from "../../components/ui";
-import { addSingleProject, errorMessage, getDashboard, type Dashboard, type ExplainrooStatus } from "../../lib/api";
+import {
+  addSingleProject,
+  errorMessage,
+  getDashboard,
+  type Dashboard,
+  type DependencyBrief,
+  type ExplainrooStatus,
+} from "../../lib/api";
 import { useAsync } from "../../lib/hooks";
 import { relativeTime } from "../../lib/format";
 import { cn } from "../../lib/cn";
@@ -118,7 +126,7 @@ function DashboardBody({
           />
         </Card>
         <div className="space-y-4">
-          <ExplainrooCard status={data.explainroo} />
+          <ExplainrooCard status={data.explainroo} dependencies={data.dependencies} />
           <ProductionCard tracked={data.production.tracked} />
         </div>
       </div>
@@ -183,7 +191,7 @@ function DashboardBody({
         </Card>
         <div className="space-y-4">
           <ProductionCard tracked={data.production.tracked} />
-          <ExplainrooCard status={data.explainroo} />
+          <ExplainrooCard status={data.explainroo} dependencies={data.dependencies} />
           <Card>
             <CardBody className="flex items-center justify-between gap-3 py-3">
               <div>
@@ -260,7 +268,7 @@ const explainrooText: Record<ExplainrooStatus["state"], string> = {
   found: "Found",
 };
 
-function ExplainrooCard({ status }: { status: ExplainrooStatus }) {
+function ExplainrooCard({ status, dependencies }: { status: ExplainrooStatus; dependencies: DependencyBrief[] }) {
   const ok = status.state === "found";
   return (
     <Card>
@@ -269,7 +277,7 @@ function ExplainrooCard({ status }: { status: ExplainrooStatus }) {
         icon={ok ? <CheckCircle2 size={16} className="text-success" /> : <XCircle size={16} className="text-warning" />}
         description="The production engine Studio works with"
         actions={
-          <Link to="/settings" aria-label="Explainroo settings" className="text-muted hover:text-fg">
+          <Link to="/diagnostics" aria-label="Diagnostics" className="text-muted hover:text-fg">
             <SettingsIcon size={15} />
           </Link>
         }
@@ -281,9 +289,23 @@ function ExplainrooCard({ status }: { status: ExplainrooStatus }) {
         </div>
         {status.path && <div className="font-mono text-xs break-all text-muted">{status.path}</div>}
         {status.detail && <div className="text-xs text-subtle">{status.detail}</div>}
-        {!ok && (
-          <Link to="/settings" className="inline-block pt-1 text-xs text-accent hover:underline">
-            Set the location in Settings
+        {dependencies.length > 0 && (
+          <ul className="flex flex-wrap gap-1.5 pt-2" aria-label="Dependencies">
+            {dependencies.map((d) => (
+              <li key={d.id}>
+                <Badge
+                  tone={d.state === "ready" ? "success" : d.required ? (d.state === "warning" ? "warning" : "danger") : "neutral"}
+                  title={d.state === "ready" ? "Ready" : d.required ? "Needs attention" : "Optional, not found"}
+                >
+                  {d.label}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+        {(!ok || dependencies.some((d) => d.required && d.state !== "ready")) && (
+          <Link to="/diagnostics" className="inline-block pt-1 text-xs text-accent hover:underline">
+            Fix in Diagnostics
           </Link>
         )}
       </CardBody>

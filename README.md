@@ -5,7 +5,8 @@ A local-first desktop workspace for producing educational videos with [Explainro
 > **Status: early development (pre-release).** Project registration and management work today, and the process runner (live output, cancel, run history) is in place and tested with built-in diagnostic tasks. Running Explainroo stages from Studio comes next. See [docs/PRODUCT_ROADMAP.md](docs/PRODUCT_ROADMAP.md).
 
 ## What works now
-- Dashboard with your real project counts, recently opened projects and Explainroo detection.
+- Dashboard with your real project counts, recently opened projects, Explainroo and dependency status.
+- Diagnostics: finds Explainroo, Node.js, FFmpeg, ffprobe, Chrome and VS Code, explains how to fix what is missing, and runs Explainroo's own `doctor` check (read-only).
 - Add scan folders and find projects (folders containing `video.json`). Scanning is read-only and never follows symbolic links.
 - Import found projects, or add a single project folder. Duplicates are prevented by canonical path.
 - Project list with archived/missing/template flags; detail page with a `video.json` summary, paid-voice hint, on-disk check, display-name rename (the folder is never renamed), archive, Studio-only note, open folder.
@@ -16,8 +17,8 @@ Studio never writes into your project folders in this version. Before upgrading 
 
 ## Install (Linux, local build)
 Build output is in `src-tauri/target/release/bundle/`:
-- **Debian/Ubuntu:** `sudo apt install ./src-tauri/target/release/bundle/deb/Explainroo\ Studio_0.3.0_amd64.deb`, then start "Explainroo Studio" from the app menu.
-- **AppImage:** `chmod +x Explainroo\ Studio_0.3.0_amd64.AppImage && ./Explainroo\ Studio_0.3.0_amd64.AppImage`
+- **Debian/Ubuntu:** `sudo apt install ./src-tauri/target/release/bundle/deb/Explainroo\ Studio_0.4.0_amd64.deb`, then start "Explainroo Studio" from the app menu.
+- **AppImage:** `chmod +x Explainroo\ Studio_0.4.0_amd64.AppImage && ./Explainroo\ Studio_0.4.0_amd64.AppImage`
   If it reports "Cannot mount AppImage" (no FUSE 2: `sudo apt install libfuse2t64`), run it with `APPIMAGE_EXTRACT_AND_RUN=1` in front.
 
 Uninstall the .deb with `sudo apt remove explainroo-studio`. Your data stays in `~/.local/share/com.yan.explainroostudio/` (`studio.db`) until you delete it.

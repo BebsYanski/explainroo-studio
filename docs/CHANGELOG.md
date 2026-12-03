@@ -4,7 +4,17 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.3.0 (not a published release)._
+_Local build 0.4.0 (not a published release)._
+
+### Added (0.4.0)
+- **Diagnostics page**: finds Explainroo, Node.js (all copies, nvm default preferred), FFmpeg, ffprobe, Chrome/Chromium and VS Code, with versions; confirm a detected tool, choose your own, or go back to detection; how-to-fix guidance per platform; runs Explainroo's own `doctor` (read-only) and shows every check; copyable report.
+- Explainroo folder suggestion ("Use this folder") and a warning when the Explainroo version differs from the tested 0.5.0.
+- Dashboard shows dependency status; project page has **Open in VS Code**.
+
+### Fixed (0.4.0)
+- Notifications could cover the last button on a page.
+
+_Local build 0.3.0:_
 
 ### Added (0.3.0)
 - **Process runner**: live output from running processes, Cancel (interrupt, then terminate, then kill, including child processes), one active run per project, run history with exit codes and durations, log files with secrets redacted.

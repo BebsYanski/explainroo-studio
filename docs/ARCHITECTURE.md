@@ -449,3 +449,16 @@ Q7 Automatic mode runs only the stages you tick, in the fixed order, stops at th
 - **Database backups before migrations:** when an existing database (schema >= 1) is older than the app, `VACUUM INTO <data dir>/backups/studio-v<old>-<timestamp>.db` runs first; if the copy fails, the upgrade does not run.
 - **UI:** `features/runs` (`useRunOutput` subscribes before loading the snapshot and merges by sequence number; `RunConsole`; `DiagnosticsCard` on the project page); the sidebar shows active runs app-wide.
 - **Known gaps:** Studio still cannot see Explainroo commands started in a terminal (preflight detection is M4.3). No orphan detection across a Studio crash (no PID stored); the run is marked interrupted on the next start.
+
+## Addendum: M4.2 environment and diagnostics (2026-12-03)
+
+- **`services/environment`** (read-only): `locate` discovers tools, `probe` runs `--version` / `doctor --json` with a timeout (own process group, killed on overrun, output capped at 2 MiB), `mod` builds the `EnvironmentReport` and parses doctor output.
+- **Node selection (refines section 4.1):** a Node chosen in Studio (`node_path`) always wins; if it is invalid it is reported, never silently replaced. Otherwise **nvm's default alias** (the Node the user's terminal runs, here `22` → v22.23.3) when it meets `engines.node` from Explainroo's package.json (`>=20.11`); otherwise the highest compatible nvm version; otherwise the first compatible copy on PATH / in common folders. Reason: "highest" picked v25.8.1 (non-LTS, never tested) on the owner's machine. Detected values are proposals labelled "Detected"; confirming stores them. M4.3 will require a confirmed Node before stages run.
+- **Other tools:** ffmpeg/ffprobe (configured, PATH, common folders), Chrome (configured, then Explainroo's own lookup order F20, then macOS/Windows defaults), VS Code (detection only). Choices are stored only after validation (absolute, executable, Node version check) via `set_tool_path` / native pickers; they never pass through the generic `set_setting` allowlist.
+- **Explainroo:** folder validated as before; version compared with `TESTED_EXPLAINROO_VERSION = "0.5.0"`; suggestions from an `explainroo` command on PATH and usual folders (incl. one level inside `~/Projects`).
+- **doctor:** `node <dir>/bin/explainroo.js doctor --json`, cwd = Explainroo folder, PATH = chosen Node's folder + `/usr/local/bin:/usr/bin:/bin` + inherited (section 4.2), `EXPLAINROO_CHROME` only if a Chrome path is chosen. `--fetch` (the only mode that downloads or writes, confirmed in `src/doctor.js`) is never passed. Output must parse; anything else is shown as an error, never as a pass. Details are redacted.
+- **Remedies** are platform-specific text (apt/brew/winget/nvm) shown to the user; Studio never runs them.
+- **Cache:** `EnvironmentCache` (shared `Arc`) holds the last report; the dashboard uses it, Diagnostics "Re-check" refreshes it, changing the Explainroo folder invalidates it.
+- **Windows paths:** project and scan-root canonicalisation uses `dunce` (no `\\?\` prefix).
+- **Open in VS Code:** detected `code` started with the project path as its only argument, detached, reaped by a thread.
+- **Layout:** pages have 10 rem bottom padding so the last controls can always scroll clear of the toast stack (found by E2E).

@@ -10,7 +10,8 @@ const base = (over: Partial<Dashboard> = {}): Dashboard => ({
   recentlyOpened: [],
   recentlyAdded: [],
   scanRootCount: 0,
-  explainroo: { path: null, state: "notConfigured", version: null, detail: null },
+  explainroo: { path: null, state: "notConfigured", version: null, detail: null, nodeRequirement: null },
+  dependencies: [],
   production: { tracked: false, runsRecorded: 0 },
   ...over,
 });
@@ -31,7 +32,11 @@ describe("Dashboard", () => {
           counts: { total: 5, active: 4, archived: 1, missing: 2, templates: 1 },
           recentlyAdded: [makeProject({ id: 1, displayName: "rust-chapter-3" })],
           scanRootCount: 1,
-          explainroo: { path: "/x/explainroo", state: "found", version: "0.5.0", detail: null },
+          explainroo: { path: "/x/explainroo", state: "found", version: "0.5.0", detail: null, nodeRequirement: ">=20.11" },
+          dependencies: [
+            { id: "node", label: "Node.js", state: "ready", required: true },
+            { id: "chrome", label: "Chrome / Chromium", state: "missing", required: true },
+          ],
         }),
     });
     renderWithApp(<DashboardPage />);
@@ -46,6 +51,10 @@ describe("Dashboard", () => {
     expect(screen.getByRole("link", { name: /rust-chapter-3/ })).toBeInTheDocument();
     expect(screen.getByText(/version 0.5.0/)).toBeInTheDocument();
     expect(screen.getByText(/1 folder to search/)).toBeInTheDocument();
+    const deps = screen.getByRole("list", { name: "Dependencies" });
+    expect(deps).toHaveTextContent("Node.js");
+    expect(deps).toHaveTextContent("Chrome / Chromium");
+    expect(screen.getByRole("link", { name: "Fix in Diagnostics" })).toHaveAttribute("href", "/diagnostics");
   });
 
   it("never shows production numbers while production is not tracked", async () => {

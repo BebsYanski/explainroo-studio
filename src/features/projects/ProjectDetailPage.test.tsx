@@ -104,4 +104,27 @@ describe("Project detail", () => {
     expect(await screen.findByText("Could not load this project")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Projects/ })).toBeInTheDocument();
   });
+
+  it("offers Open in VS Code only when VS Code was found, and opens the project by id", async () => {
+    mockInvoke({
+      get_project_detail: () => fixture(),
+      mark_project_opened: () => null,
+      get_environment: () => ({ tools: [{ id: "vscode", state: "ready" }] }),
+      open_project_in_editor: () => null,
+    });
+    renderWithApp(<ProjectDetailPage />, route);
+    await userEvent.click(await screen.findByRole("button", { name: "Open in VS Code" }));
+    expect(invokedCalls("open_project_in_editor")).toEqual([{ id: 7 }]);
+  });
+
+  it("hides Open in VS Code when it is not installed", async () => {
+    mockInvoke({
+      get_project_detail: () => fixture(),
+      mark_project_opened: () => null,
+      get_environment: () => ({ tools: [{ id: "vscode", state: "missing" }] }),
+    });
+    renderWithApp(<ProjectDetailPage />, route);
+    await screen.findByRole("heading", { name: "rust-chapter-3" });
+    expect(screen.queryByRole("button", { name: "Open in VS Code" })).not.toBeInTheDocument();
+  });
 });

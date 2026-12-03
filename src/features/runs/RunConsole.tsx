@@ -4,6 +4,7 @@ import { Button, ErrorState, useToast } from "../../components/ui";
 import { cancelRun, errorMessage, type OutputLine } from "../../lib/api";
 import { formatDuration, parseDbTime } from "../../lib/format";
 import { cn } from "../../lib/cn";
+import { copyText } from "../../lib/clipboard";
 import { useRunOutput, useTicker } from "./hooks";
 import { RunStatusDot, stageLabel } from "./labels";
 
@@ -12,24 +13,6 @@ const streamClass: Record<OutputLine["stream"], string> = {
   stderr: "text-warning",
   studio: "text-info",
 };
-
-async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    // Fallback for webviews without the async clipboard API.
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const ok = document.execCommand?.("copy") ?? false;
-    area.remove();
-    return ok;
-  }
-}
 
 /** Live console for one run: status, elapsed time, exit code, output, copy and cancel. */
 export function RunConsole({ runId }: { runId: number }) {

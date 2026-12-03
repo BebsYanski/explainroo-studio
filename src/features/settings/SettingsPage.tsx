@@ -1,15 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { Keyboard, Monitor, Moon, Palette, Sun, TerminalSquare } from "lucide-react";
-import { Button, Card, CardBody, CardHeader, Field, Input, Kbd, PageHeader, Segmented, modKey, useToast } from "../../components/ui";
+import { Card, CardBody, CardHeader, Kbd, PageHeader, Segmented, modKey } from "../../components/ui";
 import { useTheme, type Theme } from "../../lib/theme";
-import { errorMessage, getDashboard, getSettings, setSetting, type ExplainrooStatus } from "../../lib/api";
-
-const explainrooText: Record<ExplainrooStatus["state"], string> = {
-  notConfigured: "Not set",
-  folderMissing: "Folder not found",
-  notExplainroo: "Not an Explainroo folder",
-  found: "Explainroo found",
-};
 
 export const shortcuts: [string, string][] = [
   [`${modKey}+B`, "Collapse or expand the sidebar"],
@@ -20,42 +12,6 @@ export const shortcuts: [string, string][] = [
 
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
-  const { push } = useToast();
-  const [explainrooPath, setExplainrooPath] = useState("");
-  const [saved, setSaved] = useState("");
-  const [status, setStatus] = useState<ExplainrooStatus | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const refreshStatus = useCallback(() => {
-    getDashboard()
-      .then((d) => setStatus(d.explainroo))
-      .catch(() => setStatus(null));
-  }, []);
-
-  useEffect(() => {
-    getSettings()
-      .then((s) => {
-        const v = s["explainroo_path"] ?? "";
-        setExplainrooPath(v);
-        setSaved(v);
-      })
-      .catch((e) => push("error", errorMessage(e)));
-    refreshStatus();
-  }, [push, refreshStatus]);
-
-  const save = () => {
-    setSaving(true);
-    const v = explainrooPath.trim();
-    setSetting("explainroo_path", v)
-      .then(() => {
-        setSaved(v);
-        push("success", "Explainroo location saved.");
-        refreshStatus();
-      })
-      .catch((e) => push("error", errorMessage(e)))
-      .finally(() => setSaving(false));
-  };
-
   return (
     <div className="max-w-3xl">
       <PageHeader title="Settings" description="Stored locally in Studio's database." />
@@ -81,45 +37,16 @@ export default function SettingsPage() {
         </Card>
 
         <Card>
-          <CardHeader title="Explainroo" icon={<TerminalSquare size={16} />} description="The production engine. Studio only checks this folder; it does not run anything from it yet." />
-          <CardBody>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                save();
-              }}
-            >
-              <Field
-                label="Explainroo folder"
-                htmlFor="explainroo-path"
-                hint={
-                  status && saved === explainrooPath.trim() ? (
-                    <span className={status.state === "found" ? "text-success" : "text-warning"}>
-                      {explainrooText[status.state]}
-                      {status.version ? `, version ${status.version}` : ""}
-                      {status.detail ? `: ${status.detail}` : ""}
-                    </span>
-                  ) : (
-                    "The folder that contains bin/explainroo.js."
-                  )
-                }
-              >
-                <div className="flex gap-2">
-                  <Input
-                    id="explainroo-path"
-                    value={explainrooPath}
-                    onChange={(e) => setExplainrooPath(e.target.value)}
-                    placeholder="/home/you/Projects/explainroo"
-                    className="flex-1 font-mono text-xs"
-                    spellCheck={false}
-                  />
-                  <Button type="submit" variant="primary" loading={saving} disabled={explainrooPath.trim() === saved}>
-                    Save
-                  </Button>
-                </div>
-              </Field>
-            </form>
-          </CardBody>
+          <CardHeader
+            title="Explainroo and tools"
+            icon={<TerminalSquare size={16} />}
+            description="The Explainroo folder, Node.js, FFmpeg and Chrome are found and chosen on the Diagnostics page."
+            actions={
+              <Link to="/diagnostics" className="text-xs text-accent hover:underline">
+                Open Diagnostics
+              </Link>
+            }
+          />
         </Card>
 
         <Card>
