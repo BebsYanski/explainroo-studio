@@ -1,0 +1,73 @@
+# Explainroo Studio: Product Roadmap
+
+Last updated: 2026-12-03 (takeover). Order follows real dependencies. Each milestone ends with tests passing, docs updated, a commit, and a build the owner can run.
+
+Legend: **Done** · **Next** · Planned · Proposed (needs owner decision) · Idea (recorded only)
+
+## Phase A: Foundation and projects
+| ID | Milestone | State |
+|---|---|---|
+| M2.1–M2.3 | Scaffold, shell, SQLite + migrations + settings | **Done** |
+| M3.1 | Scan roots, read-only scan, import, list | **Done** |
+| M3.2 | Detail, display rename, archive, note, open folder | **Done** |
+| M3.3 | Engineering baseline: tests, lint, CI, dev launcher, least-privilege capabilities | **Done** |
+| M3.4 | UI foundation and dashboard | **Next** |
+
+**M3.4 acceptance criteria**
+- Small design system in `src/components/ui/`: Button, IconButton, Input, Card, Badge, Dialog (focus-trapped, Esc), ConfirmDialog, EmptyState, Skeleton, Tabs, Tooltip. Existing pages migrated; no duplicated class strings.
+- Collapsible sidebar (state persisted through the settings table), dark theme as default, light/system optional.
+- Dashboard as the start page, with real counts only: total/active/archived/missing/template projects, recent projects (by `last_opened_at`, set when a detail page opens), quick actions (add project, scan). Production counts are shown as "not tracked yet" until M5, never invented.
+- Project list as cards or table (toggle), search and filter.
+- Loading skeletons, error states with a retry button, keyboard shortcuts (`Ctrl+K` search, `Ctrl+,` settings, `Ctrl+B` sidebar).
+- Component tests for each UI primitive and the dashboard.
+
+## Phase B: Explainroo integration (critical path)
+| ID | Milestone | State |
+|---|---|---|
+| M4.1 | Runner core: argv-only spawn, own process group, streamed stdout/stderr via Channel, per-run log file with cap, SIGINT→SIGTERM→SIGKILL cancel, per-project mutex, `runs` table + startup `interrupted` sweep. Tested only on harmless commands (`sleep`, `echo`, a child that spawns grandchildren). Includes the planned `commands/`+`services/` restructure. | Planned |
+| M4.2 | Environment locator (Explainroo dir, nvm node scan, ffmpeg/ffprobe, Chrome), `doctor --json`, version pin check, Diagnostics page with remediation text. Windows path normalisation (`dunce`). | Planned |
+| M4.3 | Stage definitions as data, verification engine, cost gate (fixtures copied from real output). External-process detection before runs (owner works in the terminal in parallel). | Planned |
+| M4.4 | Execution console UI: live log, stream tags, copy/save, exit code, duration, cancel state. | Planned |
+| M4.5 | Create project via `explainroo init` (scratch directory only). | Planned |
+
+## Phase C: Production workspace (throwaway test project first, never an episode)
+M5.1 Estimate + Voice · M5.2 Check (classify findings vs errors from `check --json`) · M5.3 Sheet + Stills · M5.4 Render + Verify (spikes S3 orphan cleanup, S4 WebKitGTK playback) · M5.5 Automatic mode (section 4.10). Production status on dashboard and cards becomes real here, reconciled with `history --json` so manual renders count.
+
+## Phase D: Files and assets
+File browser + editor with backup-before-save, external-modification detection, atomic write, JSON validation; Monaco lazy-loaded. Asset grid with previews, ffprobe metadata, missing-asset hints. Duplicate project (ARCHITECTURE section 5).
+
+## Phase E: Video review
+Embedded player (asset protocol scoped to registered projects) with external fallback, metadata, render verification view, production history.
+
+## Phase F: Providers and credentials
+- Provider abstraction in Rust: capability-typed traits per category (voice, LLM, image), error normalisation, timeouts, rate limits, usage records.
+- Credentials in the OS keychain (`keyring` crate: Secret Service / Windows Credential Manager / macOS Keychain); never in SQLite, logs or projects; the frontend only sees "configured / not configured".
+- First adapter chosen by workflow value (see proposals). All paid calls behind explicit consent and reliable price data only.
+
+## Phase G: Extensions
+Declarative manifest (metadata, version range, capabilities, permissions, config schema), installed per user, disabled until explicitly trusted. No arbitrary executable code in v1.
+
+## Phase H: Polish
+Accessibility pass, onboarding (first-run: locate Explainroo, add scan folder), performance, CSP tightening with E2E verification.
+
+## Phase I: Delivery
+Linux `.deb` + AppImage (built locally now), Windows NSIS/MSI and macOS DMG via `release.yml`, installation guides per OS, signing/notarisation investigation, GitHub releases with checksums.
+
+---
+
+## Proposals and ideas
+
+| Item | User problem | Benefit | Complexity | Risks | Priority |
+|---|---|---|---|---|---|
+| **E2E UI tests** with `tauri-driver` + `webkit2gtk-driver` (Linux) | UI regressions only caught by hand | Real click-through tests in CI and locally; enables safe CSP tightening | Medium | Needs `sudo apt install webkit2gtk-driver` (owner) | High, Proposed |
+| **Spend panel** from `history --json` (`spend.usd`, unknown prices) | Paid voice cost is invisible until after a run | Transparent costs on dashboard and before runs, no invented prices | Low (after M4.3) | None | High, Planned with M4.3 |
+| **Scan-root watcher** (notify new projects) | Owner creates projects in the terminal | New projects appear as candidates without a manual rescan | Medium | File watcher limits on large trees | Medium, Idea |
+| **"Open in VS Code"** with detected `code` binary (snap aware) | Context switch to editor | One click from project | Low | Snap env leakage (see dev.sh) | Medium, Planned M4.2 |
+| **Per-project activity timeline** (runs, renames, archive) | "What happened to this project?" | Audit trail | Low | DB growth (small) | Medium, Idea |
+| **Script readability metrics** (words/min, scene lengths from `voice --estimate`) | Pacing problems found late | Early feedback, free | Low | Estimate is ~2% off; show as estimate | Medium, Idea |
+| LLM-assisted script review (provider adapter) | Writing quality | Faster iteration | High | Cost, privacy; needs Phase F | Low, Idea |
+
+## Decisions needed from the owner
+1. **License** for the GitHub repository (MIT, Apache-2.0, proprietary/all rights reserved).
+2. **GitHub access**: no `gh` CLI and no remote exist. Either install `gh` and run `gh auth login`, or create an empty private repository `explainroo-studio` and share its URL.
+3. **E2E testing**: OK to require `webkit2gtk-driver` (one `sudo apt install`)?

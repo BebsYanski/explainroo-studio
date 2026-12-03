@@ -140,3 +140,103 @@ impl Db {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fresh() -> (tempfile::TempDir, Db) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(&dir.path().join("nested/studio.db")).unwrap();
+        (dir, db)
+    }
+
+    #[test]
+    fn fresh_database_reaches_latest_schema() {
+        let (_dir, db) = fresh();
+        assert_eq!(db.schema_version().unwrap(), MIGRATIONS.len());
+        let conn = db.lock().unwrap();
+        for table in ["settings", "scan_roots", "projects"] {
+            let n: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?1",
+                    [table],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(n, 1, "missing table {table}");
+        }
+    }
+
+    #[test]
+    fn reopening_keeps_data_and_does_not_rerun_migrations() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("studio.db");
+        {
+            let db = open(&path).unwrap();
+            db.set_setting("explainroo_path", "/opt/explainroo")
+                .unwrap();
+        }
+        let db = open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), MIGRATIONS.len());
+        assert_eq!(
+            db.all_settings()
+                .unwrap()
+                .get("explainroo_path")
+                .map(String::as_str),
+            Some("/opt/explainroo")
+        );
+    }
+
+    #[test]
+    fn upgrades_a_version_1_database_without_losing_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("studio.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(MIGRATIONS[0]).unwrap();
+            conn.execute_batch(
+                "INSERT INTO settings (key, value) VALUES ('explainroo_path', '/x');
+                 PRAGMA user_version = 1;",
+            )
+            .unwrap();
+        }
+        let db = open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), MIGRATIONS.len());
+        assert_eq!(db.all_settings().unwrap()["explainroo_path"], "/x");
+        assert!(db.list_projects().unwrap().is_empty());
+    }
+
+    #[test]
+    fn refuses_a_database_from_a_newer_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("studio.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("PRAGMA user_version = 999;").unwrap();
+        }
+        let err = open(&path).err().expect("must refuse newer schema");
+        assert!(err.to_string().contains("newer"));
+    }
+
+    #[test]
+    fn settings_only_accept_known_keys_and_bounded_values() {
+        let (_dir, db) = fresh();
+        assert!(db.set_setting("not_a_key", "x").is_err());
+        assert!(
+            db.set_setting("explainroo_path", &"a".repeat(MAX_VALUE_LEN + 1))
+                .is_err()
+        );
+        db.set_setting("explainroo_path", "one").unwrap();
+        db.set_setting("explainroo_path", "two").unwrap();
+        let all = db.all_settings().unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all["explainroo_path"], "two");
+    }
+
+    #[test]
+    fn errors_serialize_as_plain_strings_for_the_ui() {
+        let json = serde_json::to_string(&AppError::Invalid("bad input".into())).unwrap();
+        assert_eq!(json, "\"bad input\"");
+    }
+}

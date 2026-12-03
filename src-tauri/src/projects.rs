@@ -89,7 +89,9 @@ impl Db {
             return Err(AppError::Invalid("not a folder".to_string()));
         }
         if canon.parent().is_none() {
-            return Err(AppError::Invalid("the filesystem root cannot be a scan folder".to_string()));
+            return Err(AppError::Invalid(
+                "the filesystem root cannot be a scan folder".to_string(),
+            ));
         }
         let p = canon
             .to_str()
@@ -146,7 +148,9 @@ impl Db {
     /// Every path is re-validated here; duplicates are reported, never inserted twice.
     pub fn import_paths(&self, paths: &[String]) -> Result<Vec<ImportOutcome>, AppError> {
         if paths.len() > MAX_IMPORT_BATCH {
-            return Err(AppError::Invalid(format!("too many projects in one import (max {MAX_IMPORT_BATCH})")));
+            return Err(AppError::Invalid(format!(
+                "too many projects in one import (max {MAX_IMPORT_BATCH})"
+            )));
         }
         let inspected: Vec<(String, Result<scan::Inspected, String>)> = paths
             .iter()
@@ -168,7 +172,12 @@ impl Db {
                         "INSERT INTO projects (path, display_name, video_title, is_template)
                          VALUES (?1, ?2, ?3, ?4)
                          ON CONFLICT(path) DO NOTHING",
-                        params![info.canonical_path, info.folder_name, info.title, info.is_template as i64],
+                        params![
+                            info.canonical_path,
+                            info.folder_name,
+                            info.title,
+                            info.is_template as i64
+                        ],
                     )?;
                     outcomes.push(ImportOutcome {
                         path: input,
@@ -222,7 +231,9 @@ impl Db {
         );
         match found {
             Ok(p) => Ok(p),
-            Err(rusqlite::Error::QueryReturnedNoRows) => Err(AppError::Invalid("project not found".to_string())),
+            Err(rusqlite::Error::QueryReturnedNoRows) => {
+                Err(AppError::Invalid("project not found".to_string()))
+            }
             Err(e) => Err(e.into()),
         }
     }
@@ -232,10 +243,14 @@ impl Db {
         let name = name.trim();
         let chars = name.chars().count();
         if chars == 0 || chars > MAX_NAME_CHARS {
-            return Err(AppError::Invalid(format!("name must be 1 to {MAX_NAME_CHARS} characters")));
+            return Err(AppError::Invalid(format!(
+                "name must be 1 to {MAX_NAME_CHARS} characters"
+            )));
         }
         if name.chars().any(|c| c.is_control()) {
-            return Err(AppError::Invalid("name cannot contain control characters".to_string()));
+            return Err(AppError::Invalid(
+                "name cannot contain control characters".to_string(),
+            ));
         }
         {
             let conn = self.lock()?;
@@ -268,7 +283,9 @@ impl Db {
     pub fn set_description(&self, id: i64, text: &str) -> Result<Project, AppError> {
         let text = text.trim();
         if text.chars().count() > MAX_DESCRIPTION_CHARS {
-            return Err(AppError::Invalid(format!("note must be at most {MAX_DESCRIPTION_CHARS} characters")));
+            return Err(AppError::Invalid(format!(
+                "note must be at most {MAX_DESCRIPTION_CHARS} characters"
+            )));
         }
         let value: Option<&str> = if text.is_empty() { None } else { Some(text) };
         {
@@ -282,5 +299,198 @@ impl Db {
             }
         }
         self.get_project(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn setup() -> (tempfile::TempDir, Db) {
+        let t = tempfile::tempdir().unwrap();
+        let db = crate::db::open(&t.path().join("data/studio.db")).unwrap();
+        fs::create_dir_all(t.path().join("videos")).unwrap();
+        (t, db)
+    }
+
+    fn project(dir: &Path) -> String {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("video.json"), r#"{"title":"Demo"}"#).unwrap();
+        dir.display().to_string()
+    }
+
+    fn status(o: &ImportOutcome) -> &'static str {
+        match o.status {
+            ImportStatus::Imported => "imported",
+            ImportStatus::AlreadyRegistered => "already",
+            ImportStatus::Rejected => "rejected",
+        }
+    }
+
+    #[test]
+    fn import_registers_canonical_path_and_prevents_duplicates() {
+        let (t, db) = setup();
+        let p = project(&t.path().join("videos/demo"));
+        let messy = t.path().join("videos/demo/../demo").display().to_string();
+        let out = db.import_paths(&[p.clone(), messy]).unwrap();
+        assert_eq!(
+            out.iter().map(status).collect::<Vec<_>>(),
+            vec!["imported", "already"]
+        );
+        let list = db.list_projects().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].display_name, "demo");
+        assert_eq!(list[0].video_title.as_deref(), Some("Demo"));
+        assert_eq!(
+            list[0].path,
+            fs::canonicalize(&p).unwrap().display().to_string()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn import_through_a_symlink_resolves_to_the_same_project() {
+        let (t, db) = setup();
+        let p = project(&t.path().join("videos/demo"));
+        let link = t.path().join("alias");
+        std::os::unix::fs::symlink(t.path().join("videos"), &link).unwrap();
+        db.import_paths(&[p]).unwrap();
+        let out = db
+            .import_paths(&[link.join("demo").display().to_string()])
+            .unwrap();
+        assert_eq!(status(&out[0]), "already");
+    }
+
+    #[test]
+    fn import_rejects_invalid_folders_without_aborting_the_batch() {
+        let (t, db) = setup();
+        let good = project(&t.path().join("videos/ok"));
+        fs::create_dir_all(t.path().join("videos/empty")).unwrap();
+        let out = db
+            .import_paths(&[
+                "relative".into(),
+                t.path().join("videos/empty").display().to_string(),
+                good,
+            ])
+            .unwrap();
+        assert_eq!(
+            out.iter().map(status).collect::<Vec<_>>(),
+            vec!["rejected", "rejected", "imported"]
+        );
+        assert!(out[1].message.as_deref().unwrap().contains("video.json"));
+    }
+
+    #[test]
+    fn import_never_modifies_the_project_folder() {
+        let (t, db) = setup();
+        let dir = t.path().join("videos/demo");
+        project(&dir);
+        let before: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        let mtime = fs::metadata(dir.join("video.json"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        db.import_paths(&[dir.display().to_string()]).unwrap();
+        let p = db.list_projects().unwrap().remove(0);
+        db.rename_project(p.id, "New name").unwrap();
+        db.set_archived(p.id, true).unwrap();
+        db.set_description(p.id, "note").unwrap();
+        let after: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(before, after);
+        assert_eq!(
+            fs::metadata(dir.join("video.json"))
+                .unwrap()
+                .modified()
+                .unwrap(),
+            mtime
+        );
+    }
+
+    #[test]
+    fn rename_archive_and_note_validate_input() {
+        let (t, db) = setup();
+        db.import_paths(&[project(&t.path().join("videos/demo"))])
+            .unwrap();
+        let id = db.list_projects().unwrap()[0].id;
+
+        assert!(db.rename_project(id, "   ").is_err());
+        assert!(db.rename_project(id, "a\u{7}b").is_err());
+        assert!(
+            db.rename_project(id, &"x".repeat(MAX_NAME_CHARS + 1))
+                .is_err()
+        );
+        assert_eq!(
+            db.rename_project(id, "  Pretty  ").unwrap().display_name,
+            "Pretty"
+        );
+        assert!(db.rename_project(9999, "x").is_err());
+
+        assert!(db.set_archived(id, true).unwrap().archived);
+        assert!(!db.set_archived(id, false).unwrap().archived);
+
+        assert_eq!(
+            db.set_description(id, " hi ")
+                .unwrap()
+                .description
+                .as_deref(),
+            Some("hi")
+        );
+        assert_eq!(db.set_description(id, "  ").unwrap().description, None);
+        assert!(
+            db.set_description(id, &"x".repeat(MAX_DESCRIPTION_CHARS + 1))
+                .is_err()
+        );
+        assert!(db.get_project(9999).is_err());
+    }
+
+    #[test]
+    fn missing_flag_follows_the_file_system() {
+        let (t, db) = setup();
+        let dir = t.path().join("videos/demo");
+        db.import_paths(&[project(&dir)]).unwrap();
+        assert!(!db.list_projects().unwrap()[0].missing);
+        fs::rename(&dir, t.path().join("videos/moved")).unwrap();
+        assert!(db.list_projects().unwrap()[0].missing);
+        fs::rename(t.path().join("videos/moved"), &dir).unwrap();
+        assert!(!db.list_projects().unwrap()[0].missing);
+    }
+
+    #[test]
+    fn scan_roots_are_canonical_unique_and_independent_of_projects() {
+        let (t, db) = setup();
+        let videos = t.path().join("videos");
+        let a = db.add_scan_root(&videos).unwrap();
+        let b = db.add_scan_root(&videos.join("../videos")).unwrap();
+        assert_eq!(a.id, b.id);
+        assert_eq!(db.list_scan_roots().unwrap().len(), 1);
+        assert!(db.add_scan_root(Path::new("/")).is_err());
+        assert!(db.add_scan_root(&t.path().join("missing")).is_err());
+
+        db.import_paths(&[project(&videos.join("demo"))]).unwrap();
+        assert!(db.remove_scan_root(a.id).unwrap());
+        assert!(!db.remove_scan_root(a.id).unwrap());
+        assert_eq!(db.list_projects().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn template_flag_is_stored_on_import() {
+        let (t, db) = setup();
+        db.import_paths(&[project(&t.path().join("videos/_template"))])
+            .unwrap();
+        assert!(db.list_projects().unwrap()[0].is_template);
+    }
+
+    #[test]
+    fn oversized_import_batches_are_refused() {
+        let (_t, db) = setup();
+        let paths = vec!["/x".to_string(); MAX_IMPORT_BATCH + 1];
+        assert!(db.import_paths(&paths).is_err());
     }
 }

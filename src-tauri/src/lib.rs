@@ -52,7 +52,10 @@ fn list_scan_roots(db: State<'_, Db>) -> Result<Vec<ScanRoot>, AppError> {
 
 /// Opens the native folder picker. The UI never supplies a path to register.
 #[tauri::command]
-async fn add_scan_root(app: tauri::AppHandle, db: State<'_, Db>) -> Result<Option<ScanRoot>, AppError> {
+async fn add_scan_root(
+    app: tauri::AppHandle,
+    db: State<'_, Db>,
+) -> Result<Option<ScanRoot>, AppError> {
     let Some(picked) = app.dialog().file().blocking_pick_folder() else {
         return Ok(None);
     };
@@ -82,13 +85,19 @@ async fn scan_roots(db: State<'_, Db>) -> Result<ScanResult, AppError> {
 }
 
 #[tauri::command]
-fn import_projects(db: State<'_, Db>, paths: Vec<String>) -> Result<Vec<ImportOutcome>, AppError> {
+async fn import_projects(
+    db: State<'_, Db>,
+    paths: Vec<String>,
+) -> Result<Vec<ImportOutcome>, AppError> {
     db.import_paths(&paths)
 }
 
 /// Opens the native folder picker to register one project outside any scan folder.
 #[tauri::command]
-async fn add_single_project(app: tauri::AppHandle, db: State<'_, Db>) -> Result<Option<ImportOutcome>, AppError> {
+async fn add_single_project(
+    app: tauri::AppHandle,
+    db: State<'_, Db>,
+) -> Result<Option<ImportOutcome>, AppError> {
     let Some(picked) = app.dialog().file().blocking_pick_folder() else {
         return Ok(None);
     };
@@ -104,13 +113,13 @@ async fn add_single_project(app: tauri::AppHandle, db: State<'_, Db>) -> Result<
 }
 
 #[tauri::command]
-fn list_projects(db: State<'_, Db>) -> Result<Vec<Project>, AppError> {
+async fn list_projects(db: State<'_, Db>) -> Result<Vec<Project>, AppError> {
     db.list_projects()
 }
 
 /// Read-only: existence checks plus a size-capped read of video.json.
 #[tauri::command]
-fn get_project_detail(db: State<'_, Db>, id: i64) -> Result<ProjectDetail, AppError> {
+async fn get_project_detail(db: State<'_, Db>, id: i64) -> Result<ProjectDetail, AppError> {
     let project = db.get_project(id)?;
     let detail = detail::read_detail(std::path::Path::new(&project.path));
     Ok(ProjectDetail { project, detail })
@@ -135,10 +144,16 @@ fn set_project_description(db: State<'_, Db>, id: i64, text: String) -> Result<P
 /// Opens the project folder in the file manager. The path comes from the database by id,
 /// never from the UI, and the folder must still exist.
 #[tauri::command]
-fn open_project_folder(app: tauri::AppHandle, db: State<'_, Db>, id: i64) -> Result<(), AppError> {
+async fn open_project_folder(
+    app: tauri::AppHandle,
+    db: State<'_, Db>,
+    id: i64,
+) -> Result<(), AppError> {
     let project = db.get_project(id)?;
     if !detail::is_available(std::path::Path::new(&project.path)) {
-        return Err(AppError::Invalid("the project folder is missing".to_string()));
+        return Err(AppError::Invalid(
+            "the project folder is missing".to_string(),
+        ));
     }
     app.opener()
         .open_path(project.path, None::<&str>)

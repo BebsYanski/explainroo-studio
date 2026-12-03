@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "explainroo-studio",
+  "productName": "Explainroo Studio",
   "version": "0.1.0",
   "identifier": "com.yan.explainroostudio",
   "build": {
@@ -13,8 +13,11 @@
     "windows": [
       {
         "title": "Explainroo Studio",
-        "width": 1100,
-        "height": 720
+        "width": 1280,
+        "height": 800,
+        "label": "main",
+        "minWidth": 900,
+        "minHeight": 600
       }
     ],
     "security": {
@@ -30,6 +33,14 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
-  }
+    ],
+    "category": "Video",
+    "shortDescription": "Desktop workspace for Explainroo video projects",
+    "linux": {
+      "deb": {
+        "section": "video"
+      }
+    }
+  },
+  "mainBinaryName": "explainroo-studio"
 }

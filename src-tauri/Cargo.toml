@@ -1,8 +1,8 @@
 [package]
 name = "explainroo-studio"
 version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+description = "Explainroo Studio: a local-first desktop workspace for Explainroo video projects"
+authors = ["Explainroo Studio contributors"]
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -35,3 +35,6 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

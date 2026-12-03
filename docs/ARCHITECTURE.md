@@ -1,6 +1,6 @@
 # Explainroo Studio: Architecture (Phase 1, approved, rev 3)
 
-Status: APPROVED by the owner on 2026-11-17, with the refinements recorded in section 15. No application code exists yet.
+Status: APPROVED by the owner on 2026-11-17, with the refinements recorded in section 15. Implemented through M3.2 plus the M3.3 baseline; see the addenda at the end and `IMPLEMENTATION_PROGRESS.md`.
 Everything marked CONFIRMED comes from output the owner pasted. Everything marked ASSUMED or OPEN has not been verified.
 
 ---
@@ -415,3 +415,12 @@ Q7 Automatic mode runs only the stages you tick, in the fixed order, stops at th
   1. Studio's per-project mutex cannot see manual CLI runs. Before any run (M4/M5), preflight must also look for a running `explainroo` or headless Chrome process that uses the same project and warn or refuse.
   2. "Completed" must use `explainroo history --json` (render hashes and verify results), so manual renders count. "Not started" is only correct for projects with no Studio runs and no manual renders; this must be reconciled in M5.
   3. Project folders can change under Studio at any time; Studio must re-read before acting and never cache file contents as truth.
+
+## Addendum: takeover and M3.3 baseline (2026-12-03)
+
+- **Governing document:** `CLAUDE.md` now governs scope. It widens the plan beyond this document with a dashboard, design system, provider/credential architecture (OS keychain), a declarative extension system, cross-platform packaging and GitHub delivery. Those are scheduled in `PRODUCT_ROADMAP.md`; nothing in sections 2 to 15 is reversed.
+- **Tauri commands that touch the file system or block are `async`** (Tauri 2 runs synchronous commands on the main thread). Rule for new commands: `async` unless trivially in-memory.
+- **Webview capabilities:** `core:default` only. Opening folders, dialogs, processes and file access are Rust-side calls, which do not need webview permissions. Any new permission needs a written reason here.
+- **Tests:** Rust unit tests live next to the code (`#[cfg(test)]`, temp dirs via `tempfile`). Frontend tests use Vitest + jsdom with `@tauri-apps/api/core` mocked (`src/test/utils.tsx: mockInvoke`).
+- **Dev environment:** `scripts/dev.sh` strips VS Code snap variables that break WebKitGTK.
+- **Planned restructure:** when M4.1 adds the runner, move to `src-tauri/src/{commands,services}/` as section 7 intended, with no behaviour change, in its own commit.

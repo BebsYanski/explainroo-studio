@@ -105,18 +105,25 @@ pub fn scan_roots(roots: &[String]) -> ScanResult {
         let canon = match fs::canonicalize(root_path) {
             Ok(p) => p,
             Err(e) => {
-                summary.unreadable.push(skipped(root_path, format!("cannot open scan folder: {e}")));
+                summary
+                    .unreadable
+                    .push(skipped(root_path, format!("cannot open scan folder: {e}")));
                 continue;
             }
         };
         match fs::symlink_metadata(&canon) {
             Ok(m) if m.is_dir() => {}
             Ok(_) => {
-                summary.unreadable.push(skipped(&canon, "scan folder is not a directory".to_string()));
+                summary.unreadable.push(skipped(
+                    &canon,
+                    "scan folder is not a directory".to_string(),
+                ));
                 continue;
             }
             Err(e) => {
-                summary.unreadable.push(skipped(&canon, format!("cannot read scan folder: {e}")));
+                summary
+                    .unreadable
+                    .push(skipped(&canon, format!("cannot read scan folder: {e}")));
                 continue;
             }
         }
@@ -130,9 +137,16 @@ pub fn scan_roots(roots: &[String]) -> ScanResult {
     // Overlapping roots can find the same project twice: keep one record per path.
     candidates.sort_by(|a, b| a.path.cmp(&b.path));
     candidates.dedup_by(|a, b| a.path == b.path);
-    candidates.sort_by(|a, b| a.relative_path.cmp(&b.relative_path).then(a.path.cmp(&b.path)));
+    candidates.sort_by(|a, b| {
+        a.relative_path
+            .cmp(&b.relative_path)
+            .then(a.path.cmp(&b.path))
+    });
 
-    ScanResult { candidates, summary }
+    ScanResult {
+        candidates,
+        summary,
+    }
 }
 
 fn walk(root: &Path, dir: &Path, depth: usize, s: &mut ScanSummary, out: &mut Vec<Candidate>) {
@@ -141,7 +155,9 @@ fn walk(root: &Path, dir: &Path, depth: usize, s: &mut ScanSummary, out: &mut Ve
     }
     s.dirs_visited += 1;
     if s.dirs_visited > MAX_DIRS {
-        s.truncated = Some(format!("stopped after {MAX_DIRS} directories; choose a smaller scan folder"));
+        s.truncated = Some(format!(
+            "stopped after {MAX_DIRS} directories; choose a smaller scan folder"
+        ));
         return;
     }
 
@@ -149,7 +165,9 @@ fn walk(root: &Path, dir: &Path, depth: usize, s: &mut ScanSummary, out: &mut Ve
     match fs::symlink_metadata(&video_json) {
         Ok(m) if m.is_file() => {
             if out.len() >= MAX_CANDIDATES {
-                s.truncated = Some(format!("stopped after {MAX_CANDIDATES} projects; choose a smaller scan folder"));
+                s.truncated = Some(format!(
+                    "stopped after {MAX_CANDIDATES} projects; choose a smaller scan folder"
+                ));
                 return;
             }
             out.push(make_candidate(root, dir, depth, &video_json, m.len()));
@@ -160,9 +178,10 @@ fn walk(root: &Path, dir: &Path, depth: usize, s: &mut ScanSummary, out: &mut Ve
         }
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => s
-            .unreadable
-            .push(skipped(&video_json, format!("cannot check video.json: {e}"))),
+        Err(e) => s.unreadable.push(skipped(
+            &video_json,
+            format!("cannot check video.json: {e}"),
+        )),
     }
 
     let entries = match fs::read_dir(dir) {
@@ -177,7 +196,8 @@ fn walk(root: &Path, dir: &Path, depth: usize, s: &mut ScanSummary, out: &mut Ve
         let entry = match entry {
             Ok(e) => e,
             Err(e) => {
-                s.unreadable.push(skipped(dir, format!("cannot read an entry: {e}")));
+                s.unreadable
+                    .push(skipped(dir, format!("cannot read an entry: {e}")));
                 continue;
             }
         };
@@ -189,7 +209,10 @@ fn walk(root: &Path, dir: &Path, depth: usize, s: &mut ScanSummary, out: &mut Ve
             }
         };
         if file_type.is_symlink() {
-            s.symlinks_skipped += 1;
+            // A symlinked video.json was already counted by the check above.
+            if entry.file_name() != "video.json" {
+                s.symlinks_skipped += 1;
+            }
             continue;
         }
         if !file_type.is_dir() {
@@ -271,4 +294,180 @@ pub fn inspect_project_dir(input: &str) -> Result<Inspected, String> {
         title,
         canonical_path,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn project(dir: &Path, title: Option<&str>) {
+        fs::create_dir_all(dir).unwrap();
+        let body = match title {
+            Some(t) => format!("{{\"title\": \"{t}\"}}"),
+            None => "{}".to_string(),
+        };
+        fs::write(dir.join("video.json"), body).unwrap();
+    }
+
+    fn scan(root: &Path) -> ScanResult {
+        scan_roots(&[root.display().to_string()])
+    }
+
+    fn names(r: &ScanResult) -> Vec<String> {
+        // Normalise separators so expectations read the same on Windows.
+        r.candidates
+            .iter()
+            .map(|c| c.relative_path.replace('\\', "/"))
+            .collect()
+    }
+
+    #[test]
+    fn finds_projects_and_reads_titles() {
+        let t = tempfile::tempdir().unwrap();
+        project(&t.path().join("a"), Some("  Alpha  "));
+        project(&t.path().join("group/b"), None);
+        let r = scan(t.path());
+        assert_eq!(names(&r), vec!["a", "group/b"]);
+        assert_eq!(r.candidates[0].title.as_deref(), Some("Alpha"));
+        assert_eq!(r.candidates[1].title, None);
+        assert_eq!(r.candidates[1].depth, 2);
+        assert_eq!(r.summary.roots_scanned, 1);
+    }
+
+    #[test]
+    fn skips_generated_hidden_and_dependency_folders() {
+        let t = tempfile::tempdir().unwrap();
+        for skip in [
+            "node_modules/x",
+            ".git/x",
+            "build/x",
+            "out/x",
+            "history/x",
+            ".hidden/x",
+        ] {
+            project(&t.path().join(skip), None);
+        }
+        assert!(scan(t.path()).candidates.is_empty());
+    }
+
+    #[test]
+    fn does_not_descend_into_a_project() {
+        let t = tempfile::tempdir().unwrap();
+        project(&t.path().join("outer"), None);
+        project(&t.path().join("outer/inner"), None);
+        assert_eq!(names(&scan(t.path())), vec!["outer"]);
+    }
+
+    #[test]
+    fn respects_the_depth_limit() {
+        let t = tempfile::tempdir().unwrap();
+        let mut at_limit = t.path().to_path_buf();
+        for i in 0..MAX_DEPTH {
+            at_limit.push(format!("d{i}"));
+        }
+        project(&at_limit, None); // depth == MAX_DEPTH: inspected
+        project(&at_limit.join("too-deep"), None); // depth MAX_DEPTH+1: not entered
+        fs::create_dir_all(at_limit.with_file_name("sibling/too-deep")).unwrap();
+        let r = scan(t.path());
+        assert_eq!(r.candidates.len(), 1);
+        assert_eq!(r.candidates[0].depth, MAX_DEPTH);
+        assert_eq!(r.summary.depth_limited, 1);
+    }
+
+    #[test]
+    fn reports_malformed_and_oversized_video_json_without_failing() {
+        let t = tempfile::tempdir().unwrap();
+        fs::create_dir_all(t.path().join("bad")).unwrap();
+        fs::write(t.path().join("bad/video.json"), "{ not json").unwrap();
+        fs::create_dir_all(t.path().join("huge")).unwrap();
+        fs::write(
+            t.path().join("huge/video.json"),
+            vec![b' '; (MAX_VIDEO_JSON_BYTES + 1) as usize],
+        )
+        .unwrap();
+        let r = scan(t.path());
+        assert_eq!(r.candidates.len(), 2);
+        assert!(r.candidates.iter().all(|c| c.error.is_some()));
+    }
+
+    #[test]
+    fn marks_templates_by_folder_name() {
+        let t = tempfile::tempdir().unwrap();
+        project(&t.path().join("brand/_template"), None);
+        project(&t.path().join("_templates"), None);
+        let r = scan(t.path());
+        let tpl: Vec<bool> = r.candidates.iter().map(|c| c.is_template).collect();
+        assert_eq!(names(&r), vec!["_templates", "brand/_template"]);
+        assert_eq!(tpl, vec![false, true]);
+    }
+
+    #[test]
+    fn overlapping_roots_report_each_project_once() {
+        let t = tempfile::tempdir().unwrap();
+        project(&t.path().join("a/b"), None);
+        let r = scan_roots(&[
+            t.path().display().to_string(),
+            t.path().join("a").display().to_string(),
+        ]);
+        assert_eq!(r.candidates.len(), 1);
+        assert_eq!(r.summary.roots_scanned, 2);
+    }
+
+    #[test]
+    fn unreadable_root_is_reported_not_fatal() {
+        let t = tempfile::tempdir().unwrap();
+        let r = scan_roots(&[t.path().join("does-not-exist").display().to_string()]);
+        assert_eq!(r.summary.roots_scanned, 0);
+        assert_eq!(r.summary.unreadable.len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn never_follows_symlinks() {
+        let t = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        project(&outside.path().join("p"), None);
+        std::os::unix::fs::symlink(outside.path(), t.path().join("link")).unwrap();
+        // A symlinked video.json inside a real folder is not a project either.
+        fs::create_dir_all(t.path().join("real")).unwrap();
+        std::os::unix::fs::symlink(
+            outside.path().join("p/video.json"),
+            t.path().join("real/video.json"),
+        )
+        .unwrap();
+        let r = scan(t.path());
+        assert!(r.candidates.is_empty());
+        assert_eq!(r.summary.symlinks_skipped, 2);
+    }
+
+    #[test]
+    fn inspect_rejects_relative_missing_and_non_project_paths() {
+        let t = tempfile::tempdir().unwrap();
+        assert!(inspect_project_dir("relative/path").is_err());
+        assert!(inspect_project_dir(&t.path().join("nope").display().to_string()).is_err());
+        let err = inspect_project_dir(&t.path().display().to_string())
+            .err()
+            .unwrap();
+        assert!(err.contains("no video.json"));
+        fs::create_dir_all(t.path().join("dirjson/video.json")).unwrap();
+        assert!(inspect_project_dir(&t.path().join("dirjson").display().to_string()).is_err());
+    }
+
+    #[test]
+    fn inspect_canonicalizes_dot_dot_segments() {
+        let t = tempfile::tempdir().unwrap();
+        project(&t.path().join("p"), Some("P"));
+        let messy = t.path().join("p/../p/.").display().to_string();
+        let info = inspect_project_dir(&messy).unwrap();
+        assert_eq!(
+            info.canonical_path,
+            fs::canonicalize(t.path().join("p"))
+                .unwrap()
+                .display()
+                .to_string()
+        );
+        assert_eq!(info.folder_name, "p");
+        assert_eq!(info.title.as_deref(), Some("P"));
+    }
 }

@@ -46,7 +46,9 @@ pub struct Detail {
 
 /// A project is available if its folder exists (not through a symlink) and holds a regular video.json.
 pub fn is_available(path: &Path) -> bool {
-    let dir_ok = fs::symlink_metadata(path).map(|m| m.is_dir()).unwrap_or(false);
+    let dir_ok = fs::symlink_metadata(path)
+        .map(|m| m.is_dir())
+        .unwrap_or(false);
     dir_ok
         && fs::symlink_metadata(path.join("video.json"))
             .map(|m| m.is_file())
@@ -183,5 +185,83 @@ fn summarize(root: &Value) -> VideoSummary {
         voice: root.get("voice").and_then(voice_label),
         theme: text_of(root.get("theme")),
         paid_voice: paid_voice(root),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn classifies_voice_providers() {
+        assert!(matches!(paid_voice(&json!({})), PaidVoice::No));
+        assert!(matches!(
+            paid_voice(&json!({"voice": "af_heart"})),
+            PaidVoice::No
+        ));
+        assert!(matches!(
+            paid_voice(&json!({"voice": {"provider": "recording"}})),
+            PaidVoice::No
+        ));
+        assert!(matches!(
+            paid_voice(&json!({"voice": {"provider": "ElevenLabs"}})),
+            PaidVoice::Yes
+        ));
+        assert!(matches!(
+            paid_voice(&json!({"voice": {"provider": "something-new"}})),
+            PaidVoice::Unknown
+        ));
+        assert!(matches!(
+            paid_voice(&json!({"voice": 42})),
+            PaidVoice::Unknown
+        ));
+    }
+
+    #[test]
+    fn per_language_paid_voice_wins() {
+        let v = json!({
+            "voice": "af_heart",
+            "languages": { "fr": { "voice": {"provider": "cartesia"} } }
+        });
+        assert!(matches!(paid_voice(&v), PaidVoice::Yes));
+    }
+
+    #[test]
+    fn read_detail_handles_missing_and_malformed_projects() {
+        let t = tempfile::tempdir().unwrap();
+        let missing = read_detail(&t.path().join("gone"));
+        assert!(!missing.available);
+        assert!(missing.video.is_none() && missing.video_error.is_none());
+
+        fs::write(t.path().join("video.json"), "[oops").unwrap();
+        let bad = read_detail(t.path());
+        assert!(bad.available);
+        assert!(bad.video.is_none());
+        assert!(bad.video_error.unwrap().contains("not valid JSON"));
+    }
+
+    #[test]
+    fn read_detail_summarizes_video_json_and_lists_files() {
+        let t = tempfile::tempdir().unwrap();
+        fs::write(
+            t.path().join("video.json"),
+            r#"{"title":"T","size":"1080p","language":"en","voice":{"provider":"cartesia"},"theme":"../brand.json"}"#,
+        )
+        .unwrap();
+        fs::write(t.path().join("script.md"), "").unwrap();
+        fs::create_dir(t.path().join("out")).unwrap();
+        let d = read_detail(t.path());
+        let v = d.video.unwrap();
+        assert_eq!(v.title.as_deref(), Some("T"));
+        assert_eq!(v.voice.as_deref(), Some("cartesia (provider)"));
+        assert!(matches!(v.paid_voice, PaidVoice::Yes));
+        let present: Vec<&str> = d
+            .files
+            .iter()
+            .filter(|f| f.present)
+            .map(|f| f.name.as_str())
+            .collect();
+        assert_eq!(present, vec!["video.json", "script.md", "out"]);
     }
 }
