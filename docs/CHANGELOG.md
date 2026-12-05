@@ -4,7 +4,13 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.5.1 (not a published release)._
+_Local build 0.6.0 (not a published release)._
+
+### Added (0.6.0)
+- **New project**: create a project with Explainroo in a new folder (title, location, folder name, language, free voice, theme, size, all offered by your installed Explainroo), then Studio registers and opens it. Existing folders are refused, so nothing is overwritten.
+- "Add project" is now "Add existing…" next to **New project** on the Projects page and Dashboard.
+
+_Local build 0.5.1:_
 
 ### Added (0.5.1)
 - Run console: **Save log…** (native save dialog; available once a run has finished) and a verification panel showing how Studio checked the result, plus findings sorted by severity with scene and time.

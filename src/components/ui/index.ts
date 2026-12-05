@@ -1,5 +1,5 @@
 export { Button, IconButton } from "./Button";
-export { Input, Textarea, Field } from "./Input";
+export { Input, Textarea, Field, Select } from "./Input";
 export { Card, CardHeader, CardBody } from "./Card";
 export { Badge, StatusDot, type Tone } from "./Badge";
 export { Skeleton, LoadingRegion } from "./Skeleton";

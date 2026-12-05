@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -6,6 +6,7 @@ import {
   Archive,
   CheckCircle2,
   CircleDot,
+  FilePlus2,
   Clock,
   FolderKanban,
   FolderPlus,
@@ -39,12 +40,14 @@ import { useAsync } from "../../lib/hooks";
 import { relativeTime } from "../../lib/format";
 import { cn } from "../../lib/cn";
 import { ProjectRow } from "../projects/ProjectCard";
+import { NewProjectDialog } from "../projects/NewProjectDialog";
 
 export default function DashboardPage() {
   const load = useCallback(() => getDashboard(), []);
   const { data, error, loading, reload } = useAsync(load);
   const { push } = useToast();
   const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
 
   const addProject = () => {
     addSingleProject()
@@ -63,8 +66,11 @@ export default function DashboardPage() {
       <Button icon={<FolderSearch size={15} />} onClick={() => navigate("/projects?tab=scan")}>
         Scan folders
       </Button>
-      <Button variant="primary" icon={<FolderPlus size={15} />} onClick={addProject}>
-        Add project
+      <Button icon={<FolderPlus size={15} />} onClick={addProject}>
+        Add existing…
+      </Button>
+      <Button variant="primary" icon={<FilePlus2 size={15} />} onClick={() => setCreating(true)}>
+        New project
       </Button>
     </>
   );
@@ -74,6 +80,7 @@ export default function DashboardPage() {
       <PageHeader title="Dashboard" description="Your registered Explainroo projects at a glance." actions={actions} />
       {error && !data && <ErrorState title="Could not load the dashboard" message={error} onRetry={reload} />}
       {loading && !data && !error && <DashboardSkeleton />}
+      <NewProjectDialog open={creating} onClose={() => setCreating(false)} />
       {data && <DashboardBody data={data} onAddProject={addProject} onScan={() => navigate("/projects?tab=scan")} />}
     </div>
   );

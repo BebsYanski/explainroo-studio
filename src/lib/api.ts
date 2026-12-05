@@ -363,3 +363,34 @@ export const acknowledgeExplainrooVersion = () => invoke<string>("acknowledge_ex
 
 // ---- M4.4: console ----
 export const saveRunLog = (runId: number) => invoke<string | null>("save_run_log", { runId });
+
+// ---- M4.5: new project via explainroo init ----
+export interface CatalogChoice {
+  id: string;
+  label: string;
+  description: string;
+}
+export interface VoiceChoice {
+  id: string;
+  description: string;
+  language: string;
+  isDefault: boolean;
+}
+export interface CreateCatalog {
+  themes: CatalogChoice[];
+  sizes: CatalogChoice[];
+  languages: CatalogChoice[];
+  voices: VoiceChoice[];
+}
+export interface NewProjectRequest {
+  parent: string;
+  folder: string;
+  title: string;
+  theme: string;
+  size: string;
+  language: string;
+  voice: string;
+}
+export const getCreateCatalog = () => invoke<CreateCatalog>("get_create_catalog");
+export const pickLocation = () => invoke<string | null>("pick_location");
+export const createProject = (r: NewProjectRequest) => invoke<Project>("create_project", { ...r });

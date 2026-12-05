@@ -28,7 +28,7 @@ Legend: **Done** · **Next** · Planned · Proposed (needs owner decision) · Id
 | M4.2 | **Done.** Environment locator (Explainroo dir, nvm node scan, ffmpeg/ffprobe, Chrome), `doctor --json`, version pin check, Diagnostics page with remediation text. Windows path normalisation (`dunce`). | **Done** |
 | M4.3 | **Done.** Stage definitions as data, verification engine, cost gate (fixtures copied from real output). External-process detection before runs (owner works in the terminal in parallel). | **Done** (Estimate runnable end to end) |
 | M4.4 | **Done (0.5.1).** Execution console UI: live log, stream tags, copy/save, exit code, duration, cancel state. | **Done** |
-| M4.5 | **Next.** Create project via `explainroo init` (scratch directory only). | Planned |
+| M4.5 | **Done (0.6.0).** Create project via `explainroo init` (new folders only). | **Done** |
 
 ## Phase C: Production workspace (throwaway test project first, never an episode)
 M5.1 Estimate + Voice · M5.2 Check (classify findings vs errors from `check --json`) · M5.3 Sheet + Stills · M5.4 Render + Verify (spikes S3 orphan cleanup, S4 WebKitGTK playback) · M5.5 Automatic mode (section 4.10). Production status on dashboard and cards becomes real here, reconciled with `history --json` so manual renders count.

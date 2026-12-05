@@ -58,6 +58,19 @@ writeFileSync(
     "  console.log(JSON.stringify({ estimate: { seconds: 95.5, words: 240 } }, null, 2));",
     "  process.exit(0);",
     "}",
+    "const fs = require('node:fs');",
+    "if (a[0] === 'themes') { console.log(JSON.stringify({ themes: { paper: 'hand-drawn', midnight: 'dark' } })); process.exit(0); }",
+    "if (a[0] === 'formats') { console.log(JSON.stringify({ formats: [{ name: 'youtube', width: 1920, height: 1080, use: 'wide' }] })); process.exit(0); }",
+    "if (a[0] === 'voices') { console.log(JSON.stringify({ voices: { af_heart: 'American English, female (default)' }, languages: { af_heart: 'en' } })); process.exit(0); }",
+    "if (a[0] === 'init') {",
+    "  const dir = a[1]; const title = (a.find((x) => x.startsWith('--title=')) || '').slice(8);",
+    "  fs.mkdirSync(dir + '/assets', { recursive: true });",
+    "  fs.writeFileSync(dir + '/video.json', JSON.stringify({ title, voice: 'af_heart' }));",
+    "  fs.writeFileSync(dir + '/script.md', '# ' + title + '\\n\\n## intro\\nHello.\\n');",
+    "  fs.writeFileSync(dir + '/scenes.js', '');",
+    "  console.log(JSON.stringify({ dir }));",
+    "  process.exit(0);",
+    "}",
     "console.error('fake explainroo: ' + a.join(' ') + ' is not supported');",
     "process.exit(1);",
   ].join("\n"),
@@ -279,6 +292,7 @@ try {
   insert.run(join(videos, "alpha"), "alpha", "Alpha video");
   insert.run(join(videos, "beta"), "beta", "Beta video");
   insert.run(join(videos, "gone"), "gone", null); // folder does not exist
+  db.prepare("INSERT INTO scan_roots (path) VALUES (?)").run(videos);
   db.close();
 
   session = await Session.start();
@@ -381,6 +395,26 @@ try {
     if (!/✓ estimate: 95\.5 s/.test(t)) throw new Error("verification check not shown");
     if (!/Succeeded/.test(t)) throw new Error("run should be Succeeded");
     if (!/How Studio verified this run/i.test(t)) throw new Error("verification panel missing");
+  });
+
+  await test("new project: created with explainroo init in a new folder, registered and opened", async () => {
+    await s2.route("#/projects");
+    await s2.click(byText("button", "New project"));
+    await s2.type("#np-title", "Made In Studio");
+    await s2.waitFor(async () => (await s2.js("return document.querySelector('#np-folder').value")) === "made-in-studio", "folder suggestion");
+    await s2.waitFor(async () => /Will create .*made-in-studio/.test(await bodyText(s2)), "path preview");
+    await s2.click(`//div[@role='dialog']//button[normalize-space()='Create project']`);
+    await s2.waitText("h1", /^made-in-studio$/, 15000);
+    const vj = JSON.parse(readFileSync(join(videos, "made-in-studio", "video.json"), "utf8"));
+    if (vj.title !== "Made In Studio") throw new Error("init got the wrong title: " + vj.title);
+    // Creating the same folder again is refused; nothing is overwritten.
+    await s2.route("#/projects");
+    await s2.click(byText("button", "New project"));
+    await s2.type("#np-title", "Made In Studio");
+    await s2.waitFor(async () => /Will create .*made-in-studio/.test(await bodyText(s2)), "path preview again");
+    await s2.click(`//div[@role='dialog']//button[normalize-space()='Create project']`);
+    await s2.waitFor(async () => /already exists/.test(await bodyText(s2)), "refusal");
+    await s2.click(`//div[@role='dialog']//button[normalize-space()='Cancel']`);
   });
 
   await test("recently opened lists the project that was opened", async () => {

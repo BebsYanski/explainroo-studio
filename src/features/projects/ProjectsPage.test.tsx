@@ -87,7 +87,7 @@ describe("Projects page", () => {
     });
     renderWithApp(<ProjectsPage />, route);
     await screen.findByText("No projects to show");
-    await userEvent.click(screen.getByRole("button", { name: "Add project" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add existing…" }));
     expect(await screen.findByText("no video.json in this folder")).toBeInTheDocument();
   });
 

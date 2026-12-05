@@ -43,3 +43,11 @@ export function Field({
     </div>
   );
 }
+
+export function Select({ className, children, ...rest }: ComponentProps<"select">) {
+  return (
+    <select className={cn(field, "h-8 px-2.5 text-sm", className)} {...rest}>
+      {children}
+    </select>
+  );
+}

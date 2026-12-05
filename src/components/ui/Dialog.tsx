@@ -13,7 +13,9 @@ export function Dialog({
   description,
   children,
   footer,
+  wide = false,
 }: {
+  wide?: boolean;
   open: boolean;
   onClose: () => void;
   title: string;
@@ -69,7 +71,7 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
-        className="relative w-full max-w-md animate-pop-in rounded-xl border border-line bg-raised shadow-(--shadow-overlay)"
+        className={`relative w-full ${wide ? "max-w-xl" : "max-w-md"} max-h-[90vh] overflow-y-auto animate-pop-in rounded-xl border border-line bg-raised shadow-(--shadow-overlay)`}
       >
         <div className="flex items-start gap-3 px-5 pt-4">
           <div className="min-w-0 flex-1">

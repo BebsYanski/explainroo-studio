@@ -1,5 +1,6 @@
 //! Tauri commands: thin wrappers that validate input, call a service and map errors.
 
+pub mod create;
 pub mod dashboard;
 pub mod environment;
 pub mod projects;

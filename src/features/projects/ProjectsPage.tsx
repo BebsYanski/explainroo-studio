@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { FolderPlus, FolderSearch, LayoutGrid, List, PackageOpen, Search, SearchX } from "lucide-react";
+import { FilePlus2, FolderPlus, FolderSearch, LayoutGrid, List, PackageOpen, Search, SearchX } from "lucide-react";
 import {
   Button,
   Card,
@@ -22,6 +22,7 @@ import { useAsync } from "../../lib/hooks";
 import { relativeTime } from "../../lib/format";
 import { ProjectCard, ProjectRow } from "./ProjectCard";
 import ScanPanel from "./ScanPanel";
+import { NewProjectDialog } from "./NewProjectDialog";
 
 type Tab = "registered" | "scan";
 type Filter = "active" | "archived" | "all";
@@ -45,6 +46,7 @@ export default function ProjectsPage() {
   const [view, setView] = useState<View>("grid");
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     const focus = () => {
@@ -86,9 +88,14 @@ export default function ProjectsPage() {
         title="Projects"
         description="Explainroo projects registered in Studio. Folders stay where they are."
         actions={
-          <Button variant="primary" icon={<FolderPlus size={15} />} onClick={addOne}>
-            Add project
-          </Button>
+          <>
+            <Button icon={<FolderPlus size={15} />} onClick={addOne}>
+              Add existing…
+            </Button>
+            <Button variant="primary" icon={<FilePlus2 size={15} />} onClick={() => setCreating(true)}>
+              New project
+            </Button>
+          </>
         }
       />
       <Tabs
@@ -206,6 +213,8 @@ export default function ProjectsPage() {
           </>
         )}
       </div>
+
+      <NewProjectDialog open={creating} onClose={() => setCreating(false)} />
 
       <div role="tabpanel" id="projects-panel-scan" aria-labelledby="projects-tab-scan" hidden={tab !== "scan"} className="mt-4">
         <ScanPanel onChanged={reload} />
