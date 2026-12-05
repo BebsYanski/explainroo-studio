@@ -5,7 +5,7 @@ use crate::db::{AppError, Db};
 use rusqlite::{OptionalExtension, params};
 
 const COLUMNS: &str = "id, project_id, mode, stage, argv_json, status, exit_code, started_at, \
-                       finished_at, duration_ms, log_path, log_truncated, summary";
+                       finished_at, duration_ms, log_path, log_truncated, summary, explainroo_version, result_json";
 
 fn map(r: &rusqlite::Row<'_>) -> rusqlite::Result<RunRecord> {
     let argv: String = r.get(4)?;
@@ -24,6 +24,10 @@ fn map(r: &rusqlite::Row<'_>) -> rusqlite::Result<RunRecord> {
         log_path: r.get(10)?,
         log_truncated: r.get::<_, i64>(11)? != 0,
         summary: r.get(12)?,
+        explainroo_version: r.get(13)?,
+        result: r
+            .get::<_, Option<String>>(14)?
+            .and_then(|j| serde_json::from_str(&j).ok()),
         cancel_requested: false,
     })
 }
@@ -33,19 +37,21 @@ pub struct NewRun<'a> {
     pub mode: &'a str,
     pub stage: &'a str,
     pub argv: &'a [String],
+    pub explainroo_version: Option<&'a str>,
 }
 
 impl Db {
     pub(crate) fn insert_run(&self, run: &NewRun<'_>) -> Result<RunRecord, AppError> {
         let conn = self.lock()?;
         conn.execute(
-            "INSERT INTO runs (project_id, mode, stage, argv_json, status, started_at)
-             VALUES (?1, ?2, ?3, ?4, 'running', strftime('%Y-%m-%d %H:%M:%f', 'now'))",
+            "INSERT INTO runs (project_id, mode, stage, argv_json, status, started_at, explainroo_version)
+             VALUES (?1, ?2, ?3, ?4, 'running', strftime('%Y-%m-%d %H:%M:%f', 'now'), ?5)",
             params![
                 run.project_id,
                 run.mode,
                 run.stage,
-                serde_json::to_string(run.argv).unwrap_or_else(|_| "[]".into())
+                serde_json::to_string(run.argv).unwrap_or_else(|_| "[]".into()),
+                run.explainroo_version
             ],
         )?;
         let id = conn.last_insert_rowid();
@@ -97,6 +103,41 @@ impl Db {
                 map,
             )
             .optional()?)
+    }
+
+    /// Stores a verifier's checks (`run_verifications`) and details (`runs.result_json`).
+    pub(crate) fn record_verification(
+        &self,
+        id: i64,
+        checks: &[super::VerificationCheck],
+        result: &serde_json::Value,
+    ) -> Result<(), AppError> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction()?;
+        for c in checks {
+            tx.execute(
+                "INSERT INTO run_verifications (run_id, check_name, passed, detail) VALUES (?1, ?2, ?3, ?4)",
+                params![id, c.name, c.passed as i64, c.detail],
+            )?;
+        }
+        tx.execute(
+            "UPDATE runs SET result_json = ?1 WHERE id = ?2",
+            params![result.to_string(), id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Latest run of each stage for a project (stage id -> run).
+    pub(crate) fn latest_runs_by_stage(&self, project_id: i64) -> Result<Vec<RunRecord>, AppError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {COLUMNS} FROM runs r WHERE project_id = ?1 AND id = (
+                SELECT id FROM runs WHERE project_id = r.project_id AND stage = r.stage
+                ORDER BY started_at DESC, id DESC LIMIT 1)"
+        ))?;
+        let rows = stmt.query_map([project_id], map)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
     pub(crate) fn get_run(&self, id: i64) -> Result<RunRecord, AppError> {

@@ -2,5 +2,7 @@
 
 pub mod dashboard;
 pub mod environment;
+pub mod media;
 pub mod projects;
 pub mod runner;
+pub mod stages;

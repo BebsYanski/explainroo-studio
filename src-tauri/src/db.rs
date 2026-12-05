@@ -77,17 +77,33 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_runs_project_stage ON runs(project_id, stage, started_at DESC);
     CREATE INDEX idx_runs_status ON runs(status);",
+    // Migration 4: verification results of stage runs (ARCHITECTURE 6.1 run_verifications) and
+    // display details (findings, facts) on the run.
+    "CREATE TABLE run_verifications (
+        id         INTEGER PRIMARY KEY,
+        run_id     INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        check_name TEXT NOT NULL,
+        passed     INTEGER NOT NULL,
+        detail     TEXT
+    );
+    CREATE INDEX idx_run_verifications_run ON run_verifications(run_id);
+    ALTER TABLE runs ADD COLUMN result_json TEXT;",
 ];
 
 /// Only these settings may be written from the UI.
-const ALLOWED_KEYS: &[&str] = &["explainroo_path", "theme", "sidebar_collapsed"];
+const ALLOWED_KEYS: &[&str] = &[
+    "explainroo_path",
+    "theme",
+    "sidebar_collapsed",
+    "allow_paid_voice",
+];
 const MAX_VALUE_LEN: usize = 4096;
 
 /// Keys with a closed set of values are validated here, not trusted from the UI.
 fn allowed_values(key: &str) -> Option<&'static [&'static str]> {
     match key {
         "theme" => Some(&["dark", "light", "system"]),
-        "sidebar_collapsed" => Some(&["true", "false"]),
+        "sidebar_collapsed" | "allow_paid_voice" => Some(&["true", "false"]),
         _ => None,
     }
 }
@@ -249,7 +265,13 @@ mod tests {
         let (_dir, db) = fresh();
         assert_eq!(db.schema_version().unwrap(), MIGRATIONS.len());
         let conn = db.lock().unwrap();
-        for table in ["settings", "scan_roots", "projects", "runs"] {
+        for table in [
+            "settings",
+            "scan_roots",
+            "projects",
+            "runs",
+            "run_verifications",
+        ] {
             let n: i64 = conn
                 .query_row(
                     "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?1",

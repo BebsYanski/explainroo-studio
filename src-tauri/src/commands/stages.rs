@@ -1,0 +1,290 @@
+//! Production stages: definitions with each stage's latest run, preflight, acknowledging an
+//! untested Explainroo version, and starting a stage. In M4.3 only `estimate` (free, writes
+//! nothing) may run; the other stages show their readiness until the production milestones.
+
+use crate::db::{AppError, Db};
+use crate::services::environment::{self, EnvironmentCache, EnvironmentReport, ExplainrooState};
+use crate::services::projects::detail;
+use crate::services::runner::{CommandSpec, RunExtras, RunRecord, Runner};
+use crate::services::stages::preflight::{self, ACK_VERSION_KEY, PreflightReport};
+use crate::services::stages::{self, Stage, procscan, verify};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tauri::State;
+
+/// Stages that may be started from Studio in this version.
+pub const RUNNABLE_STAGES: &[&str] = &["estimate"];
+pub const STAGE_PREFIX: &str = "stage:";
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StageRow {
+    #[serde(flatten)]
+    pub stage: Stage,
+    pub runnable: bool,
+    pub latest_run: Option<RunRecord>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagesView {
+    pub explainroo_version: String,
+    pub stages: Vec<StageRow>,
+}
+
+async fn env_report(db: &Db, cache: &EnvironmentCache) -> Result<EnvironmentReport, AppError> {
+    let settings = db.all_settings()?;
+    let cache = cache.clone();
+    tauri::async_runtime::spawn_blocking(move || cache.get_or_build(&settings, false))
+        .await
+        .map_err(|e| AppError::Invalid(format!("environment check failed: {e}")))?
+}
+
+#[tauri::command]
+pub async fn list_stages(
+    runner: State<'_, Arc<Runner>>,
+    project_id: i64,
+) -> Result<StagesView, AppError> {
+    let defs = stages::definitions()?;
+    let latest = runner.latest_by_stage(project_id)?;
+    Ok(StagesView {
+        explainroo_version: defs.explainroo_version.clone(),
+        stages: defs
+            .stages
+            .iter()
+            .map(|s| StageRow {
+                stage: s.clone(),
+                runnable: RUNNABLE_STAGES.contains(&s.id.as_str()),
+                latest_run: latest
+                    .iter()
+                    .find(|r| r.stage == format!("{STAGE_PREFIX}{}", s.id))
+                    .cloned(),
+            })
+            .collect(),
+    })
+}
+
+struct Prepared {
+    report: PreflightReport,
+    stage: &'static Stage,
+    project_dir: PathBuf,
+    env: EnvironmentReport,
+    args: Vec<String>,
+}
+
+async fn prepare(
+    db: &Db,
+    cache: &EnvironmentCache,
+    runner: &Runner,
+    project_id: i64,
+    stage_id: &str,
+    options: &[String],
+) -> Result<Prepared, AppError> {
+    let stage = stages::stage(stage_id)?;
+    let project = db.get_project(project_id)?;
+    let project_dir = PathBuf::from(&project.path);
+    let env = env_report(db, cache).await?;
+    let settings = db.all_settings()?;
+    let available = detail::is_available(&project_dir);
+    let video = std::fs::read_to_string(project_dir.join("video.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let args = stages::build_args(stage, &project_dir, options)?;
+    let node = env
+        .tools
+        .iter()
+        .find(|t| t.id == "node")
+        .and_then(|t| t.path.clone())
+        .unwrap_or_else(|| "node".into());
+    let entry = env
+        .explainroo
+        .status
+        .path
+        .as_deref()
+        .map(|p| Path::new(p).join("bin/explainroo.js").display().to_string())
+        .unwrap_or_else(|| "explainroo.js".into());
+    let mut command = vec![node, entry];
+    command.extend(args.iter().cloned());
+    let external = {
+        let dir = project_dir.clone();
+        let groups = runner.active_groups()?;
+        tauri::async_runtime::spawn_blocking(move || procscan::scan(&dir, &groups))
+            .await
+            .map_err(|e| AppError::Invalid(format!("process scan failed: {e}")))?
+    };
+    let report = preflight::evaluate(&preflight::Inputs {
+        stage,
+        options,
+        project_dir: &project_dir,
+        project_available: available,
+        video: video.as_ref(),
+        env: &env,
+        settings: &settings,
+        studio_active_run: runner.active_for(project_id)?.map(|r| r.id),
+        external: &external,
+        command,
+    });
+    Ok(Prepared {
+        report,
+        stage,
+        project_dir,
+        env,
+        args,
+    })
+}
+
+#[tauri::command]
+pub async fn preflight_stage(
+    db: State<'_, Db>,
+    cache: State<'_, EnvironmentCache>,
+    runner: State<'_, Arc<Runner>>,
+    project_id: i64,
+    stage: String,
+    options: Option<Vec<String>>,
+) -> Result<PreflightReport, AppError> {
+    Ok(prepare(
+        &db,
+        &cache,
+        &runner,
+        project_id,
+        &stage,
+        &options.unwrap_or_default(),
+    )
+    .await?
+    .report)
+}
+
+/// Records that the user accepts running the currently installed (untested) Explainroo version.
+#[tauri::command]
+pub async fn acknowledge_explainroo_version(
+    db: State<'_, Db>,
+    cache: State<'_, EnvironmentCache>,
+) -> Result<String, AppError> {
+    let env = env_report(&db, &cache).await?;
+    let version = match (&env.explainroo.status.state, &env.explainroo.status.version) {
+        (ExplainrooState::Found, Some(v)) => v.clone(),
+        _ => return Err(AppError::Invalid("Explainroo has not been found.".into())),
+    };
+    db.put_setting(ACK_VERSION_KEY, &version)?;
+    Ok(version)
+}
+
+/// Starts a stage after a fresh preflight. Refuses when anything blocks, or when a confirmation
+/// (paid voice, --force) was not explicitly accepted in `confirmed`.
+#[tauri::command]
+pub async fn start_stage(
+    db: State<'_, Db>,
+    cache: State<'_, EnvironmentCache>,
+    runner: State<'_, Arc<Runner>>,
+    project_id: i64,
+    stage: String,
+    options: Option<Vec<String>>,
+    confirmed: Option<Vec<String>>,
+) -> Result<RunRecord, AppError> {
+    if !RUNNABLE_STAGES.contains(&stage.as_str()) {
+        return Err(AppError::Invalid(format!(
+            "Running the {stage} stage from Studio is not available yet."
+        )));
+    }
+    let options = options.unwrap_or_default();
+    let p = prepare(&db, &cache, &runner, project_id, &stage, &options).await?;
+    if !p.report.ready {
+        let reasons: Vec<String> = p
+            .report
+            .blockers
+            .iter()
+            .map(|b| b.message.clone())
+            .collect();
+        return Err(AppError::Invalid(format!(
+            "Not ready: {}",
+            reasons.join(" ")
+        )));
+    }
+    let confirmed = confirmed.unwrap_or_default();
+    if let Some(c) = p
+        .report
+        .confirmations
+        .iter()
+        .find(|c| !confirmed.iter().any(|x| x == c.code))
+    {
+        return Err(AppError::Invalid(format!(
+            "Needs your confirmation: {}",
+            c.message
+        )));
+    }
+
+    let node = p
+        .env
+        .tools
+        .iter()
+        .find(|t| t.id == "node")
+        .and_then(|t| t.path.clone())
+        .ok_or_else(|| AppError::Invalid("no Node.js".into()))?;
+    let root = PathBuf::from(
+        p.env
+            .explainroo
+            .status
+            .path
+            .clone()
+            .ok_or_else(|| AppError::Invalid("no Explainroo".into()))?,
+    );
+    let mut args = vec![root.join("bin/explainroo.js").display().to_string()];
+    args.extend(p.args);
+    let mut env = vec![(
+        "PATH".to_string(),
+        environment::child_path(Path::new(&node))
+            .to_string_lossy()
+            .into_owned(),
+    )];
+    if let Some(chrome) = db.all_settings()?.get("chrome_path") {
+        env.push(("EXPLAINROO_CHROME".into(), chrome.clone()));
+    }
+    let spec = CommandSpec {
+        program: PathBuf::from(&node),
+        args,
+        cwd: p.project_dir.clone(),
+        env,
+    };
+
+    let scene_ids = std::fs::read_to_string(p.project_dir.join("script.md"))
+        .map(|s| stages::scene_ids(&s))
+        .unwrap_or_default();
+    let ffprobe = p
+        .env
+        .tools
+        .iter()
+        .find(|t| t.id == "ffprobe")
+        .and_then(|t| t.path.clone())
+        .map(PathBuf::from);
+    let rule = p.stage.verify.clone();
+    let project_dir = p.project_dir.clone();
+    let draft = options.iter().any(|o| o == "draft");
+    let extras = RunExtras {
+        capture_stdout: p.stage.json,
+        explainroo_version: p.env.explainroo.status.version.clone(),
+        verifier: Some(Box::new(move |info| {
+            verify::verify(
+                &rule,
+                &verify::Context {
+                    project_dir: &project_dir,
+                    started: info.started,
+                    exit_code: info.exit_code,
+                    stdout: info.stdout,
+                    scene_ids: &scene_ids,
+                    ffprobe: ffprobe.as_deref(),
+                    history: None,
+                    draft,
+                },
+            )
+            .into()
+        })),
+    };
+    runner.start_with(
+        project_id,
+        &format!("{STAGE_PREFIX}{stage}"),
+        "guided",
+        spec,
+        extras,
+    )
+}

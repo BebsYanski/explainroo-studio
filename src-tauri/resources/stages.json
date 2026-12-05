@@ -1,0 +1,109 @@
+{
+  "explainrooVersion": "0.5.0",
+  "notes": "Studio's stage definitions, pinned to the Explainroo version they were written and tested against. Argument templates may use only {project}. Facts: ARCHITECTURE sections 1, 4.4 and 4.5, and the M4.3 addendum.",
+  "stages": [
+    {
+      "id": "estimate",
+      "label": "Estimate",
+      "description": "Estimates the video length from the script. Makes nothing and costs nothing.",
+      "args": ["voice", "{project}", "--estimate", "--json"],
+      "json": true,
+      "order": 0,
+      "inBatches": false,
+      "mayBuySpeech": false,
+      "needs": ["node"],
+      "outputs": [],
+      "verify": "estimate",
+      "options": []
+    },
+    {
+      "id": "voice",
+      "label": "Voice",
+      "description": "Makes the narration and word timings for every scene.",
+      "args": ["voice", "{project}"],
+      "json": false,
+      "order": 1,
+      "inBatches": true,
+      "mayBuySpeech": true,
+      "needs": ["node", "ffmpeg"],
+      "outputs": ["build/voice/<scene>.wav", "build/voice/<scene>.json", "build/timeline.json"],
+      "verify": "voice",
+      "options": [
+        { "id": "force", "flag": "--force", "label": "Make every scene again", "confirm": "Makes every scene again. With a paid voice this buys every sentence again." }
+      ]
+    },
+    {
+      "id": "check",
+      "label": "Check",
+      "description": "Finds layout, timing and pronunciation problems. Errors pause automatic runs for your decision.",
+      "args": ["check", "{project}", "--json"],
+      "json": true,
+      "order": 2,
+      "inBatches": true,
+      "mayBuySpeech": true,
+      "needs": ["node", "ffmpeg", "chrome"],
+      "outputs": [],
+      "verify": "check",
+      "options": []
+    },
+    {
+      "id": "sheet",
+      "label": "Contact sheet",
+      "description": "Draws a contact sheet of the whole video.",
+      "args": ["sheet", "{project}"],
+      "json": false,
+      "order": 3,
+      "inBatches": true,
+      "mayBuySpeech": true,
+      "needs": ["node", "ffmpeg", "chrome"],
+      "outputs": ["out/sheet.jpg"],
+      "verify": "sheet",
+      "options": []
+    },
+    {
+      "id": "still",
+      "label": "Stills",
+      "description": "Draws a PNG still at the end of every scene.",
+      "args": ["still", "{project}"],
+      "json": false,
+      "order": 4,
+      "inBatches": true,
+      "mayBuySpeech": true,
+      "needs": ["node", "ffmpeg", "chrome"],
+      "outputs": ["out/stills/<scene>@end.png"],
+      "verify": "stills",
+      "options": []
+    },
+    {
+      "id": "render",
+      "label": "Render",
+      "description": "Writes the video with subtitles, chapters and a cover.",
+      "args": ["render", "{project}"],
+      "json": false,
+      "order": 5,
+      "inBatches": true,
+      "mayBuySpeech": true,
+      "needs": ["node", "ffmpeg", "chrome", "ffprobe"],
+      "outputs": ["out/video.mp4", "out/video.srt", "out/video.vtt", "out/video.cover.jpg", "out/video.chapters.txt"],
+      "verify": "render",
+      "options": [
+        { "id": "draft", "flag": "--draft", "label": "Draft (half size, faster)", "confirm": null },
+        { "id": "fast", "flag": "--quality=fast", "label": "Final without motion blur", "confirm": null }
+      ]
+    },
+    {
+      "id": "verify",
+      "label": "Verify",
+      "description": "Checks the rendered video: loudness, black frames and narration.",
+      "args": ["verify", "{project}"],
+      "json": false,
+      "order": 6,
+      "inBatches": true,
+      "mayBuySpeech": false,
+      "needs": ["node", "ffmpeg", "ffprobe"],
+      "outputs": [],
+      "verify": "verify",
+      "options": []
+    }
+  ]
+}

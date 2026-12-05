@@ -56,7 +56,11 @@ pub fn run() {
             commands::environment::choose_tool_path,
             commands::environment::set_explainroo_folder,
             commands::environment::choose_explainroo_folder,
-            commands::environment::run_explainroo_doctor
+            commands::environment::run_explainroo_doctor,
+            commands::stages::list_stages,
+            commands::stages::preflight_stage,
+            commands::stages::acknowledge_explainroo_version,
+            commands::stages::start_stage
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

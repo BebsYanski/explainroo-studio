@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::{fs, path::Path};
 
 const MAX_VIDEO_JSON_BYTES: u64 = 1024 * 1024;
-const PAID_PROVIDERS: &[&str] = &["elevenlabs", "cartesia"];
+pub const PAID_PROVIDERS: &[&str] = &["elevenlabs", "cartesia"];
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

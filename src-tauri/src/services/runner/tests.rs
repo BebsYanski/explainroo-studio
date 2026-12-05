@@ -463,6 +463,7 @@ fn runs_left_running_by_a_previous_session_become_interrupted() {
             mode: "guided",
             stage: "test:x",
             argv: &["x".into()],
+            explainroo_version: None,
         })
         .unwrap();
     // A new runner (next app start) sweeps it.
@@ -517,4 +518,86 @@ fn runs_are_listed_newest_first_per_project() {
     let runs = f.runner.list_runs(f.project, 10).unwrap();
     assert_eq!(runs.iter().map(|r| r.id).collect::<Vec<_>>(), [b.id, a.id]);
     assert_eq!(runs[0].argv, ["/bin/sh", "-c", "true"]);
+}
+
+#[test]
+fn a_verifier_decides_the_outcome_and_its_checks_are_stored() {
+    let f = fixture();
+    let extras = RunExtras {
+        capture_stdout: true,
+        explainroo_version: Some("0.5.0".into()),
+        verifier: Some(Box::new(|info: &FinishInfo<'_>| {
+            let parsed: serde_json::Value =
+                serde_json::from_str(info.stdout.trim()).unwrap_or_default();
+            let ok = parsed["estimate"]["seconds"].as_f64().is_some();
+            Outcome {
+                status: if ok {
+                    RunStatus::Unverified
+                } else {
+                    RunStatus::Failed
+                },
+                summary: format!("saw {}", parsed["estimate"]["seconds"]),
+                checks: vec![VerificationCheck {
+                    name: "estimate".into(),
+                    passed: ok,
+                    detail: "parsed".into(),
+                }],
+                result: serde_json::json!({"facts": parsed["estimate"]}),
+            }
+        })),
+    };
+    let run = f
+        .runner
+        .start_with(
+            f.project,
+            "stage:estimate",
+            "guided",
+            sh(&f, r#"echo '{"estimate":'; echo '{"seconds": 12.5}}'"#),
+            extras,
+        )
+        .unwrap();
+    let done = f.rec.wait_final(run.id, T);
+    // Exit code 0, but the verifier's verdict wins.
+    assert_eq!(done.status, RunStatus::Unverified);
+    assert_eq!(done.summary.as_deref(), Some("saw 12.5"));
+    assert_eq!(done.explainroo_version.as_deref(), Some("0.5.0"));
+    assert_eq!(done.result.unwrap()["facts"]["seconds"], 12.5);
+    let studio = f.rec.texts(run.id, Stream::Studio).join("\n");
+    assert!(studio.contains("✓ estimate: parsed"), "{studio}");
+    let latest = f.runner.latest_by_stage(f.project).unwrap();
+    assert_eq!(latest.len(), 1);
+}
+
+#[test]
+fn a_cancelled_run_is_never_verified() {
+    let f = fixture();
+    let called = Arc::new(AtomicBool::new(false));
+    let flag = called.clone();
+    let extras = RunExtras {
+        capture_stdout: true,
+        explainroo_version: None,
+        verifier: Some(Box::new(move |_: &FinishInfo<'_>| {
+            flag.store(true, Ordering::SeqCst);
+            Outcome {
+                status: RunStatus::Succeeded,
+                summary: String::new(),
+                checks: vec![],
+                result: serde_json::Value::Null,
+            }
+        })),
+    };
+    let run = f
+        .runner
+        .start_with(
+            f.project,
+            "stage:x",
+            "guided",
+            sh(&f, "echo up; sleep 30"),
+            extras,
+        )
+        .unwrap();
+    f.rec.wait_line(run.id, |t| t == "up", T);
+    f.runner.cancel(run.id).unwrap();
+    assert_eq!(f.rec.wait_final(run.id, T).status, RunStatus::Cancelled);
+    assert!(!called.load(Ordering::SeqCst));
 }

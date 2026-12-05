@@ -26,7 +26,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use store::NewRun;
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -84,6 +84,9 @@ pub struct RunRecord {
     pub log_path: Option<String>,
     pub log_truncated: bool,
     pub summary: Option<String>,
+    pub explainroo_version: Option<String>,
+    /// Verification details (checks, findings, facts) for stage runs.
+    pub result: Option<serde_json::Value>,
     /// Runtime only: a cancel was requested and is in progress.
     pub cancel_requested: bool,
 }
@@ -116,6 +119,45 @@ pub struct CommandSpec {
     pub env: Vec<(String, String)>,
 }
 
+/// What a verifier sees when the main process has exited (not called after a cancel).
+pub struct FinishInfo<'a> {
+    pub exit_code: Option<i32>,
+    /// Full stdout when the run captured it (JSON stages), otherwise empty.
+    pub stdout: &'a str,
+    /// Wall-clock start, for "written by this run" checks.
+    pub started: SystemTime,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VerificationCheck {
+    pub name: String,
+    pub passed: bool,
+    pub detail: String,
+}
+
+/// A verifier's verdict. It replaces the exit-code outcome (ARCHITECTURE D5).
+pub struct Outcome {
+    pub status: RunStatus,
+    pub summary: String,
+    pub checks: Vec<VerificationCheck>,
+    /// Findings and facts for display, stored as `runs.result_json`.
+    pub result: serde_json::Value,
+}
+
+pub type Verifier = Box<dyn FnOnce(&FinishInfo<'_>) -> Outcome + Send>;
+
+/// Optional parts of a run: stage runs capture stdout and verify; diagnostics use neither.
+#[derive(Default)]
+pub struct RunExtras {
+    pub capture_stdout: bool,
+    pub verifier: Option<Verifier>,
+    pub explainroo_version: Option<String>,
+}
+
+/// Most stdout kept for a verifier (JSON stages print far less).
+const MAX_CAPTURE: usize = 8 * 1024 * 1024;
+
 #[derive(Clone, Debug)]
 pub struct RunnerConfig {
     pub log_dir: PathBuf,
@@ -146,6 +188,9 @@ struct Active {
     record: RunRecord,
     pid: u32,
     started: Instant,
+    started_wall: SystemTime,
+    stdout_capture: Option<Mutex<String>>,
+    verifier: Mutex<Option<Verifier>>,
     cancel_requested: AtomicBool,
     finished: AtomicBool,
     closing: AtomicBool,
@@ -216,6 +261,20 @@ impl Runner {
             .cloned())
     }
 
+    /// Process groups of Studio's active runs (excluded from the external-process scan).
+    pub fn active_groups(&self) -> Result<Vec<u32>, AppError> {
+        Ok(self.lock_active()?.values().map(|a| a.pid).collect())
+    }
+
+    /// The active run of a project, if any.
+    pub fn active_for(&self, project_id: i64) -> Result<Option<RunRecord>, AppError> {
+        Ok(self.lock_active()?.get(&project_id).map(|a| a.current()))
+    }
+
+    pub fn latest_by_stage(&self, project_id: i64) -> Result<Vec<RunRecord>, AppError> {
+        self.db.latest_runs_by_stage(project_id)
+    }
+
     pub fn active_runs(&self) -> Result<Vec<RunRecord>, AppError> {
         Ok(self.lock_active()?.values().map(|a| a.current()).collect())
     }
@@ -240,6 +299,18 @@ impl Runner {
         mode: &str,
         spec: CommandSpec,
     ) -> Result<RunRecord, AppError> {
+        self.start_with(project_id, stage, mode, spec, RunExtras::default())
+    }
+
+    /// Like `start`, with stdout capture, a verifier and the Explainroo version for stage runs.
+    pub fn start_with(
+        self: &Arc<Self>,
+        project_id: i64,
+        stage: &str,
+        mode: &str,
+        spec: CommandSpec,
+        extras: RunExtras,
+    ) -> Result<RunRecord, AppError> {
         // Holding the map lock from the check until insertion makes "one run per project" atomic.
         let mut active = self.lock_active()?;
         if let Some(a) = active.get(&project_id) {
@@ -257,6 +328,7 @@ impl Runner {
             mode,
             stage,
             argv: &argv,
+            explainroo_version: extras.explainroo_version.as_deref(),
         })?;
 
         let log_file = fs::create_dir_all(&self.cfg.log_dir).ok().and_then(|_| {
@@ -282,6 +354,7 @@ impl Runner {
         process::configure(&mut cmd);
 
         let started = Instant::now();
+        let started_wall = SystemTime::now();
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
@@ -305,6 +378,9 @@ impl Runner {
             record: record.clone(),
             pid,
             started,
+            started_wall,
+            stdout_capture: extras.capture_stdout.then(|| Mutex::new(String::new())),
+            verifier: Mutex::new(extras.verifier),
             cancel_requested: AtomicBool::new(false),
             finished: AtomicBool::new(false),
             closing: AtomicBool::new(false),
@@ -406,8 +482,50 @@ impl Runner {
             }
         }
 
-        let (status, exit_code, summary) = outcome(&status, cancelled, duration);
+        let lost = status.is_err();
+        let (mut status, exit_code, mut summary) = outcome(&status, cancelled, duration);
         act.push(Stream::Studio, summary.clone());
+
+        // Stage runs: the verifier decides success; the exit code alone never does.
+        let verifier = act.verifier.lock().ok().and_then(|mut v| v.take());
+        if let Some(verify) = verifier
+            && !cancelled
+            && !lost
+        {
+            let stdout = act
+                .stdout_capture
+                .as_ref()
+                .and_then(|c| c.lock().ok().map(|s| s.clone()))
+                .unwrap_or_default();
+            let verdict = verify(&FinishInfo {
+                exit_code,
+                stdout: &stdout,
+                started: act.started_wall,
+            });
+            for c in &verdict.checks {
+                act.push(
+                    Stream::Studio,
+                    format!(
+                        "{} {}: {}",
+                        if c.passed { "✓" } else { "✗" },
+                        c.name,
+                        c.detail
+                    ),
+                );
+            }
+            act.push(Stream::Studio, format!("Result: {}", verdict.summary));
+            if let Err(e) =
+                self.db
+                    .record_verification(act.record.id, &verdict.checks, &verdict.result)
+            {
+                act.push(
+                    Stream::Studio,
+                    format!("Could not save the verification: {e}"),
+                );
+            }
+            status = verdict.status;
+            summary = verdict.summary;
+        }
 
         let truncated = act
             .output
@@ -636,6 +754,19 @@ fn shell_words(argv: &[String]) -> String {
         .join(" ")
 }
 
+/// Keeps raw stdout (lossy UTF-8, unredacted, never shown) for a verifier, up to a cap.
+fn capture(act: &Active, stream: Stream, raw: &[u8]) {
+    if stream != Stream::Stdout {
+        return;
+    }
+    if let Some(cap) = &act.stdout_capture
+        && let Ok(mut text) = cap.lock()
+        && text.len() < MAX_CAPTURE
+    {
+        text.push_str(&String::from_utf8_lossy(raw));
+    }
+}
+
 /// Reads one pipe line by line. Very long lines without a newline are split at 64 KiB so memory
 /// stays bounded.
 fn spawn_reader<R: Read + Send + 'static>(
@@ -656,6 +787,7 @@ fn spawn_reader<R: Read + Send + 'static>(
             };
             if buf.is_empty() {
                 if !line.is_empty() {
+                    capture(&act, stream, &line);
                     act.push(stream, output::clean_line(&line));
                 }
                 break;
@@ -663,6 +795,7 @@ fn spawn_reader<R: Read + Send + 'static>(
             let used = match buf.iter().position(|b| *b == b'\n') {
                 Some(i) => {
                     line.extend_from_slice(&buf[..=i]);
+                    capture(&act, stream, &line);
                     act.push(stream, output::clean_line(&line));
                     line.clear();
                     i + 1
@@ -674,6 +807,7 @@ fn spawn_reader<R: Read + Send + 'static>(
             };
             reader.consume(used);
             if line.len() > MAX_PENDING {
+                capture(&act, stream, &line);
                 act.push(stream, output::clean_line(&line));
                 line.clear();
             }

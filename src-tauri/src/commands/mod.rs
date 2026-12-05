@@ -5,3 +5,4 @@ pub mod environment;
 pub mod projects;
 pub mod runs;
 pub mod settings;
+pub mod stages;
