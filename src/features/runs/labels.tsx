@@ -28,7 +28,18 @@ const taskLabels: Record<string, string> = {
   "diagnostic:fail": "Failing task",
 };
 
+const stageNames: Record<string, string> = {
+  estimate: "Estimate",
+  voice: "Voice",
+  check: "Check",
+  sheet: "Contact sheet",
+  still: "Stills",
+  render: "Render",
+  verify: "Verify",
+};
+
 export function stageLabel(stage: string): string {
+  if (stage.startsWith("stage:")) return stageNames[stage.slice(6)] ?? stage.slice(6);
   return taskLabels[stage] ?? stage;
 }
 

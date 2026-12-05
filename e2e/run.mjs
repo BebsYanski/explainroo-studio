@@ -48,13 +48,27 @@ const dbPath = join(xdg.XDG_DATA_HOME, "com.yan.explainroostudio/studio.db");
 
 const fakeExplainroo = join(tmp, "explainroo");
 mkdirSync(join(fakeExplainroo, "bin"), { recursive: true });
-writeFileSync(join(fakeExplainroo, "bin/explainroo.js"), "// fixture, never executed\n");
+// A stand-in for Explainroo that only answers `voice <dir> --estimate --json` (canned, harmless).
+// Every other command prints nothing useful and fails, like a broken install would.
+writeFileSync(
+  join(fakeExplainroo, "bin/explainroo.js"),
+  [
+    "const a = process.argv.slice(2);",
+    "if (a[0] === 'voice' && a.includes('--estimate') && a.includes('--json')) {",
+    "  console.log(JSON.stringify({ estimate: { seconds: 95.5, words: 240 } }, null, 2));",
+    "  process.exit(0);",
+    "}",
+    "console.error('fake explainroo: ' + a.join(' ') + ' is not supported');",
+    "process.exit(1);",
+  ].join("\n"),
+);
 writeFileSync(join(fakeExplainroo, "package.json"), JSON.stringify({ name: "explainroo", version: "9.9.9-e2e" }));
 
 const videos = join(tmp, "videos");
 for (const [name, title] of [["alpha", "Alpha video"], ["beta", "Beta video"]]) {
   mkdirSync(join(videos, name), { recursive: true });
   writeFileSync(join(videos, name, "video.json"), JSON.stringify({ title, voice: "af_heart" }));
+  writeFileSync(join(videos, name, "script.md"), `# ${title}\n\n## intro\nHello.\n\n## end\nBye.\n`);
 }
 
 // A snap-launched terminal leaks GTK variables that crash WebKitGTK (see scripts/dev.sh).
@@ -343,6 +357,29 @@ try {
     await s2.waitFor(async () => /Cancelled after/.test(await bodyText(s2)), "escalated cancel", 20000);
     if (!/SIGTERM/.test(await bodyText(s2))) throw new Error("expected escalation to SIGTERM in the console");
     await s2.waitFor(async () => selftestPids().length === 0, "no helper process left", 5000);
+  });
+
+  await test("stages: preflight blocks until Node is confirmed and the version acknowledged; Estimate runs and is verified", async () => {
+    await s2.route("#/projects/1");
+    await s2.waitText("h1", /^alpha$/);
+    await s2.click(`//li[@aria-label='Estimate']//button[normalize-space()='Prepare']`);
+    await s2.waitFor(async () => /Confirm which Node\.js Studio should use/.test(await bodyText(s2)), "node blocker");
+    if (!/Explainroo 9\.9\.9-e2e is installed, but Studio was tested with 0\.5\.0/.test(await bodyText(s2))) throw new Error("expected a version blocker");
+    const disabled = await s2.js("return [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Run Estimate')?.disabled;");
+    if (disabled !== true) throw new Error("Run must be disabled while blocked");
+    // Fix both: confirm Node in Diagnostics, acknowledge the version from the readiness panel.
+    await s2.route("#/diagnostics");
+    await s2.click(`//li[@aria-label='Node.js']//button[normalize-space()='Confirm']`);
+    await s2.waitFor(async () => /Chosen in Studio/.test(await s2.text("li[aria-label='Node.js']")), "node confirmed");
+    await s2.route("#/projects/1");
+    await s2.click(`//li[@aria-label='Estimate']//button[normalize-space()='Prepare']`);
+    await s2.click(byText("button", "Acknowledge"));
+    await s2.waitFor(async () => /Ready/.test(await s2.text("[aria-label='Estimate readiness']")), "ready after fixes");
+    await s2.click(byText("button", "Run Estimate"));
+    await s2.waitFor(async () => /About 1:36 long \(an estimate\)/.test(await bodyText(s2)), "verified estimate", 20000);
+    const t = await bodyText(s2);
+    if (!/✓ estimate: 95\.5 s/.test(t)) throw new Error("verification check not shown");
+    if (!/Succeeded/.test(t)) throw new Error("run should be Succeeded");
   });
 
   await test("recently opened lists the project that was opened", async () => {

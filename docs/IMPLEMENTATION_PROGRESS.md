@@ -1,6 +1,6 @@
 # Explainroo Studio: Implementation Progress (restore point)
 
-Last updated: 2026-12-03, M4.2 environment and diagnostics. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
+Last updated: 2026-12-05, M4.3 stages, verification, cost gate, preflight. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
 
 ## Working agreement (since 2026-12-03)
 - Claude Code is the primary implementation agent (CLAUDE.md section 1): it edits, builds, tests, packages and commits directly, and reports real results only. The owner reviews builds and makes product, security, cost and irreversible decisions.
@@ -19,7 +19,8 @@ Last updated: 2026-12-03, M4.2 environment and diagnostics. Governing brief: `CL
 | M3.4 UI foundation + dashboard | Done | see below |
 | M4.1 runner core | Done | see below |
 | M4.2 environment and diagnostics | Done | see below |
-| M4.3 stages, verification, cost gate | Next | roadmap |
+| M4.3 stages, verification, cost gate | Done | see below |
+| M4.4 console polish (save log, findings view) | Next | roadmap |
 
 ## Takeover audit (2026-12-03)
 **Implemented and working:** Tauri 2 + React 19 + TS + Vite 8 + Tailwind 4; Rust-owned SQLite (rusqlite, WAL, `user_version` migrations, schema v2); settings allowlist; read-only scanner (no symlinks, depth 8, caps, skip lists); import with canonical paths and `ON CONFLICT DO NOTHING`; detail page; display-name rename, archive flag, note; `missing` flag; native folder pickers in Rust (UI never supplies paths to register).
@@ -74,8 +75,14 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
 - Tests: Rust 69 (probe timeout/kill, version parsing, Node selection rules, doctor parsing incl. garbage and redaction, tool path validation, child PATH). Frontend 67 in 13 files. E2E 14/14 (new: folder detection, real tool detection with confirm/clear, unreadable doctor output = failure).
 - E2E found a real usability bug: toasts covered the last button on a page; fixed with bottom padding.
 
+## M4.3 stages, verification, cost gate, preflight (2026-12-05)
+- Stage definitions as data (stages.json, pinned to 0.5.0), verification engine for all seven stages, cost gate, preflight with external-process detection, migration 4, verifier hook in the runner.
+- Production card on the project page: stages in order, latest run, readiness (blockers with fix actions, warnings, confirmations, exact command). Estimate runs end to end; other stages are readiness-only. Settings: paid voices Blocked / Allowed with confirmation.
+- Real-world check: real `voice --estimate --json` through the release app on a copy of rust-chapter-3: 284.5 s (4:45), verified; copy byte-identical; Explainroo repo unchanged. Upgrade rehearsal on a copy of the real DB (schema 3 to 4): 5 projects kept, v3 backup written, original untouched.
+- Tests: Rust 100 (definitions validation, argv building, scene ids, all verification rules incl. check classification and render/history hash, cost gate, preflight rules, /proc scan with a live stand-in process, verifier hook, cancel skips verification, ffprobe on a generated video). Frontend 74 in 15 files. E2E 15/15 (new: Estimate end to end with Node confirmation and version acknowledgement).
+
 ## Next step
-M4.3 stage definitions, verification engine, cost gate, preflight (confirmed Node, version acknowledgement, external-process detection). See `docs/PRODUCT_ROADMAP.md`.
+M4.4 console polish (save log to file, findings view, verification details), then M4.5 create a project with `explainroo init` (scratch folder), then M5 production stages on a throwaway project. See `docs/PRODUCT_ROADMAP.md`.
 
 ## History (pre-takeover verification notes)
 

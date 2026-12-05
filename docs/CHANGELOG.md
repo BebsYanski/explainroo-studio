@@ -4,7 +4,19 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.4.0 (not a published release)._
+_Local build 0.5.0 (not a published release)._
+
+### Added (0.5.0)
+- **Production stages** on each project page: Estimate, Voice, Check, Contact sheet, Stills, Render and Verify in order, with each stage's latest run and a readiness check that lists what blocks it (with a button or link to fix it), warnings, what you must confirm, and the exact command.
+- **Estimate runs from Studio**: free, writes nothing, and the result is verified ("About 4:45 long").
+- **Paid voices** setting: blocked by default; when allowed, every run that could buy speech asks first.
+- Studio refuses to run while Explainroo is already working on the same project from a terminal (Linux).
+- Results of stage runs are verified, never taken from the exit code alone.
+
+### Changed (0.5.0)
+- Database upgraded to schema 4 (verification results); a backup is written first.
+
+_Local build 0.4.0:_
 
 ### Added (0.4.0)
 - **Diagnostics page**: finds Explainroo, Node.js (all copies, nvm default preferred), FFmpeg, ffprobe, Chrome/Chromium and VS Code, with versions; confirm a detected tool, choose your own, or go back to detection; how-to-fix guidance per platform; runs Explainroo's own `doctor` (read-only) and shows every check; copyable report.

@@ -167,7 +167,25 @@ export interface RunRecord {
   durationMs: number | null;
   logTruncated: boolean;
   summary: string | null;
+  explainrooVersion: string | null;
+  result: RunResult | null;
   cancelRequested: boolean;
+}
+export interface VerificationCheck {
+  name: string;
+  passed: boolean;
+  detail: string;
+}
+export interface Finding {
+  level: string;
+  scene: string | null;
+  t: number | null;
+  message: string;
+}
+export interface RunResult {
+  checks?: VerificationCheck[];
+  findings?: Finding[];
+  facts?: Record<string, unknown> | null;
 }
 export interface RunOutput {
   run: RunRecord;
@@ -286,3 +304,59 @@ export const setExplainrooFolder = (path: string) => invoke<EnvironmentReport>("
 export const chooseExplainrooFolder = () => invoke<EnvironmentReport | null>("choose_explainroo_folder");
 export const runExplainrooDoctor = () => invoke<DoctorReport>("run_explainroo_doctor");
 export const openProjectInEditor = (id: number) => invoke<void>("open_project_in_editor", { id });
+
+// ---- M4.3: stages, preflight, cost gate ----
+export interface StageOption {
+  id: string;
+  flag: string;
+  label: string;
+  confirm: string | null;
+}
+export interface StageRow {
+  id: string;
+  label: string;
+  description: string;
+  args: string[];
+  json: boolean;
+  order: number;
+  inBatches: boolean;
+  mayBuySpeech: boolean;
+  needs: string[];
+  outputs: string[];
+  verify: string;
+  options: StageOption[];
+  runnable: boolean;
+  latestRun: RunRecord | null;
+}
+export interface StagesView {
+  explainrooVersion: string;
+  stages: StageRow[];
+}
+export type PreflightAction = "diagnostics" | "acknowledgeVersion" | "settings";
+export interface PreflightItem {
+  code: string;
+  message: string;
+  action: PreflightAction | null;
+}
+export interface CostAssessment {
+  voice: "free" | "paid" | "unknown";
+  providers: string[];
+  maySpend: boolean;
+  explanation: string;
+}
+export interface PreflightReport {
+  stage: string;
+  ready: boolean;
+  blockers: PreflightItem[];
+  warnings: PreflightItem[];
+  confirmations: PreflightItem[];
+  cost: CostAssessment;
+  command: string[];
+}
+
+export const listStages = (projectId: number) => invoke<StagesView>("list_stages", { projectId });
+export const preflightStage = (projectId: number, stage: string, options: string[] = []) =>
+  invoke<PreflightReport>("preflight_stage", { projectId, stage, options });
+export const startStage = (projectId: number, stage: string, options: string[], confirmed: string[]) =>
+  invoke<RunRecord>("start_stage", { projectId, stage, options, confirmed });
+export const acknowledgeExplainrooVersion = () => invoke<string>("acknowledge_explainroo_version");

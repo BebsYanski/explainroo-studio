@@ -42,6 +42,7 @@ import { absoluteTime } from "../../lib/format";
 import { cn } from "../../lib/cn";
 import { LifecycleBadge, NOT_STARTED_HINT, ProductionStatusDot, ProjectFlags } from "./status";
 import { DiagnosticsCard } from "../runs/DiagnosticsCard";
+import { ProductionCard } from "../production/ProductionCard";
 
 const paidText: Record<PaidVoice, string> = {
   no: "No paid voice found in video.json",
@@ -256,6 +257,8 @@ export default function ProjectDetailPage() {
               </div>
             </dl>
           </Card>
+
+          <ProductionCard projectId={project.id} />
 
           <DiagnosticsCard projectId={project.id} disabled={!detail.available} />
 

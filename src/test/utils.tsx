@@ -90,6 +90,8 @@ export const makeRun = (over: Partial<import("../lib/api").RunRecord> = {}): imp
   durationMs: 3100,
   logTruncated: false,
   summary: "Finished in 3.1 s (exit code 0).",
+  explainrooVersion: null,
+  result: null,
   cancelRequested: false,
   ...over,
 });
