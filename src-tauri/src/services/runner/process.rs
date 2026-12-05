@@ -84,10 +84,9 @@ pub fn group_alive(_pid: u32) -> bool {
     false // not observable without job objects; documented limitation
 }
 
-/// True while the process `pid` exists (used by tests to check grandchildren).
-#[cfg(all(unix, test))]
+/// True while the process `pid` exists and is not a zombie (used by tests to check grandchildren).
+#[cfg(all(target_os = "linux", test))]
 pub fn process_alive(pid: u32) -> bool {
-    // A zombie still "exists"; treat it as gone.
     match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
         Ok(stat) => !stat
             .rsplit(')')
@@ -97,4 +96,17 @@ pub fn process_alive(pid: u32) -> bool {
             .starts_with('Z'),
         Err(_) => false,
     }
+}
+
+/// macOS and other Unix systems have no /proc: ask `ps` for the state (empty = gone, Z = zombie).
+#[cfg(all(unix, not(target_os = "linux"), test))]
+pub fn process_alive(pid: u32) -> bool {
+    Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .map(|o| {
+            let state = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            !state.is_empty() && !state.starts_with('Z')
+        })
+        .unwrap_or(false)
 }

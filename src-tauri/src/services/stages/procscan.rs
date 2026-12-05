@@ -5,6 +5,8 @@
 use serde::Serialize;
 use std::path::Path;
 
+// Only the Linux scanner calls this; elsewhere the scan reports "unsupported".
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalProcess {
@@ -19,6 +21,8 @@ pub struct ScanResult {
     pub processes: Vec<ExternalProcess>,
 }
 
+// Only the Linux scanner calls this; elsewhere the scan reports "unsupported".
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 /// True if an argv looks like Explainroo: an argument naming its entry script or command.
 fn is_explainroo(args: &[String]) -> bool {
     args.iter().any(|a| {
@@ -30,6 +34,8 @@ fn is_explainroo(args: &[String]) -> bool {
     })
 }
 
+// Only the Linux scanner calls this; elsewhere the scan reports "unsupported".
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 /// Pure decision used by the scanner and tests: does this process work on `project`?
 pub fn matches_project(args: &[String], cwd: Option<&Path>, project: &Path) -> bool {
     if !is_explainroo(args) {
