@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowDownToLine, Copy, Square } from "lucide-react";
+import { ArrowDownToLine, Copy, Download, Square } from "lucide-react";
 import { Button, ErrorState, useToast } from "../../components/ui";
-import { cancelRun, errorMessage, type OutputLine } from "../../lib/api";
+import { cancelRun, errorMessage, saveRunLog, type OutputLine } from "../../lib/api";
 import { formatDuration, parseDbTime } from "../../lib/format";
 import { cn } from "../../lib/cn";
 import { copyText } from "../../lib/clipboard";
 import { useRunOutput, useTicker } from "./hooks";
 import { RunStatusDot, stageLabel } from "./labels";
+import { VerificationPanel } from "./VerificationPanel";
 
 const streamClass: Record<OutputLine["stream"], string> = {
   stdout: "text-fg",
@@ -44,6 +45,12 @@ export function RunConsole({ runId }: { runId: number }) {
     });
   };
 
+  const save = () => {
+    saveRunLog(run.id)
+      .then((path) => path && push("success", `Log saved to ${path}`))
+      .catch((e) => push("error", errorMessage(e)));
+  };
+
   const copy = () => {
     const text = lines.map((l) => (l.stream === "stdout" ? l.text : `[${l.stream}] ${l.text}`)).join("\n");
     copyText(text).then((ok) => push(ok ? "success" : "error", ok ? "Output copied." : "Could not copy the output."));
@@ -64,6 +71,16 @@ export function RunConsole({ runId }: { runId: number }) {
         <div className="ml-auto flex items-center gap-1.5">
           <Button size="sm" variant="ghost" icon={<Copy size={13} />} onClick={copy} disabled={lines.length === 0}>
             Copy
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<Download size={13} />}
+            onClick={save}
+            disabled={running}
+            title={running ? "Available when the run has finished" : "Save the full log to a file"}
+          >
+            Save log…
           </Button>
           {running && (
             <Button
@@ -111,6 +128,7 @@ export function RunConsole({ runId }: { runId: number }) {
           </Button>
         )}
       </div>
+      {run.result && !running && <VerificationPanel result={run.result} />}
       {run.summary && !running && (
         <footer className="border-t border-line bg-surface px-3 py-1.5 text-xs text-muted">{run.summary}</footer>
       )}

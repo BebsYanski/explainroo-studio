@@ -91,4 +91,35 @@ describe("RunConsole", () => {
     renderConsole();
     expect(await screen.findByText("run not found")).toBeInTheDocument();
   });
+
+  it("saves a finished run's log and shows its verification", async () => {
+    const userEvent = (await import("@testing-library/user-event")).default;
+    mockInvoke({
+      get_run_output: () => ({
+        run: makeRun({
+          id: 5,
+          stage: "stage:estimate",
+          result: { checks: [{ name: "estimate", passed: true, detail: "284.5 s" }], findings: [], facts: null },
+        }),
+        lines: [line(0, "{}")],
+        firstSeq: 0,
+        truncated: false,
+        active: false,
+      }),
+      save_run_log: () => "/home/u/run-5.log",
+    });
+    renderConsole();
+    expect(await screen.findByRole("list", { name: "Verification checks" })).toHaveTextContent("284.5 s");
+    await userEvent.click(screen.getByRole("button", { name: /Save log/ }));
+    expect(invokedCalls("save_run_log")).toEqual([{ runId: 5 }]);
+    expect(await screen.findByText("Log saved to /home/u/run-5.log")).toBeInTheDocument();
+  });
+
+  it("does not offer saving while the run is still writing its log", async () => {
+    mockInvoke({
+      get_run_output: () => ({ run: makeRun({ id: 5, status: "running", exitCode: null }), lines: [], firstSeq: 0, truncated: false, active: true }),
+    });
+    renderConsole();
+    expect(await screen.findByRole("button", { name: /Save log/ })).toBeDisabled();
+  });
 });

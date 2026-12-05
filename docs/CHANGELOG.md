@@ -4,7 +4,15 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.5.0 (not a published release)._
+_Local build 0.5.1 (not a published release)._
+
+### Added (0.5.1)
+- Run console: **Save log…** (native save dialog; available once a run has finished) and a verification panel showing how Studio checked the result, plus findings sorted by severity with scene and time.
+
+### Fixed (0.5.1)
+- CI on macOS and Windows: code used only by the Linux process scanner failed the strict lint there; a test helper read /proc, which macOS lacks.
+
+_Local build 0.5.0:_
 
 ### Added (0.5.0)
 - **Production stages** on each project page: Estimate, Voice, Check, Contact sheet, Stills, Render and Verify in order, with each stage's latest run and a readiness check that lists what blocks it (with a button or link to fix it), warnings, what you must confirm, and the exact command.

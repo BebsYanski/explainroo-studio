@@ -601,3 +601,35 @@ fn a_cancelled_run_is_never_verified() {
     assert_eq!(f.rec.wait_final(run.id, T).status, RunStatus::Cancelled);
     assert!(!called.load(Ordering::SeqCst));
 }
+
+#[test]
+fn a_finished_runs_log_can_be_saved_but_not_while_running() {
+    let f = fixture();
+    let run = f
+        .runner
+        .start(
+            f.project,
+            "test:log",
+            "guided",
+            sh(&f, "echo saved line; sleep 30"),
+        )
+        .unwrap();
+    f.rec.wait_line(run.id, |t| t == "saved line", T);
+    let dest = f.cwd.join("copy.log");
+    assert!(matches!(
+        f.runner.copy_log(run.id, &dest),
+        Err(AppError::Busy(_))
+    ));
+    f.runner.cancel(run.id).unwrap();
+    f.rec.wait_final(run.id, T);
+    f.runner.copy_log(run.id, &dest).unwrap();
+    let text = fs::read_to_string(&dest).unwrap();
+    assert!(text.contains("[stdout] saved line"), "{text}");
+    let log = f.db.get_run(run.id).unwrap().log_path.unwrap();
+    assert!(
+        f.runner
+            .copy_log(run.id, std::path::Path::new(&log))
+            .is_err(),
+        "never overwrite the log with itself"
+    );
+}

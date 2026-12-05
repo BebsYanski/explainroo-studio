@@ -360,3 +360,6 @@ export const preflightStage = (projectId: number, stage: string, options: string
 export const startStage = (projectId: number, stage: string, options: string[], confirmed: string[]) =>
   invoke<RunRecord>("start_stage", { projectId, stage, options, confirmed });
 export const acknowledgeExplainrooVersion = () => invoke<string>("acknowledge_explainroo_version");
+
+// ---- M4.4: console ----
+export const saveRunLog = (runId: number) => invoke<string | null>("save_run_log", { runId });

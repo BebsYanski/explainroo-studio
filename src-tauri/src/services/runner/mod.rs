@@ -662,6 +662,27 @@ impl Runner {
         })
     }
 
+    /// Copies a finished run's log file to `dest` (chosen by the user in a save dialog).
+    /// Refused while the run is active: its log is still being written.
+    pub fn copy_log(&self, run_id: i64, dest: &std::path::Path) -> Result<u64, AppError> {
+        if self.find(run_id)?.is_some() {
+            return Err(AppError::Busy(
+                "The run is still active; save its log when it has finished.".into(),
+            ));
+        }
+        let run = self.db.get_run(run_id)?;
+        let src = run
+            .log_path
+            .ok_or_else(|| AppError::Invalid("This run has no log file.".into()))?;
+        let src = std::path::Path::new(&src);
+        if dunce::canonicalize(src).ok() == dunce::canonicalize(dest).ok() {
+            return Err(AppError::Invalid(
+                "Choose another file than the log itself.".into(),
+            ));
+        }
+        Ok(fs::copy(src, dest)?)
+    }
+
     /// Stops every active run when Studio exits, so no process outlives the app. Waits briefly;
     /// runs that do not finish in time are marked interrupted at the next start.
     pub fn shutdown(&self) {

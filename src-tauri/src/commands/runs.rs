@@ -8,6 +8,7 @@ use crate::services::runner::{RunObserver, RunOutput, RunRecord, Runner};
 use serde::Serialize;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_dialog::DialogExt;
 
 pub const OUTPUT_EVENT: &str = "run-output";
 pub const STATE_EVENT: &str = "run-state";
@@ -81,4 +82,29 @@ pub async fn get_run_output(
     run_id: i64,
 ) -> Result<RunOutput, AppError> {
     runner.output(run_id)
+}
+
+/// Saves a finished run's log through the native save dialog. `None` when the user cancels.
+#[tauri::command]
+pub async fn save_run_log(
+    app: AppHandle,
+    runner: State<'_, Arc<Runner>>,
+    run_id: i64,
+) -> Result<Option<String>, AppError> {
+    let run = runner.output(run_id)?.run;
+    let stage = run.stage.replace([':', '/', '\\'], "-");
+    let Some(picked) = app
+        .dialog()
+        .file()
+        .set_file_name(format!("explainroo-studio-run-{}-{stage}.log", run.id))
+        .add_filter("Log", &["log", "txt"])
+        .blocking_save_file()
+    else {
+        return Ok(None);
+    };
+    let dest = picked
+        .into_path()
+        .map_err(|e| AppError::Invalid(format!("invalid file: {e}")))?;
+    runner.copy_log(run_id, &dest)?;
+    Ok(Some(dest.display().to_string()))
 }

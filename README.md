@@ -18,8 +18,8 @@ Studio never writes into your project folders in this version. Before upgrading 
 
 ## Install (Linux, local build)
 Build output is in `src-tauri/target/release/bundle/`:
-- **Debian/Ubuntu:** `sudo apt install ./src-tauri/target/release/bundle/deb/Explainroo\ Studio_0.5.0_amd64.deb`, then start "Explainroo Studio" from the app menu.
-- **AppImage:** `chmod +x Explainroo\ Studio_0.5.0_amd64.AppImage && ./Explainroo\ Studio_0.5.0_amd64.AppImage`
+- **Debian/Ubuntu:** `sudo apt install ./src-tauri/target/release/bundle/deb/Explainroo\ Studio_0.5.1_amd64.deb`, then start "Explainroo Studio" from the app menu.
+- **AppImage:** `chmod +x Explainroo\ Studio_0.5.1_amd64.AppImage && ./Explainroo\ Studio_0.5.1_amd64.AppImage`
   If it reports "Cannot mount AppImage" (no FUSE 2: `sudo apt install libfuse2t64`), run it with `APPIMAGE_EXTRACT_AND_RUN=1` in front.
 
 Uninstall the .deb with `sudo apt remove explainroo-studio`. Your data stays in `~/.local/share/com.yan.explainroostudio/` (`studio.db`) until you delete it.

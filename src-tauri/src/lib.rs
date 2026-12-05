@@ -49,6 +49,7 @@ pub fn run() {
             commands::runs::list_runs,
             commands::runs::get_active_runs,
             commands::runs::get_run_output,
+            commands::runs::save_run_log,
             commands::projects::mark_project_opened,
             commands::projects::open_project_in_editor,
             commands::environment::get_environment,

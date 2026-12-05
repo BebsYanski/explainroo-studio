@@ -380,6 +380,7 @@ try {
     const t = await bodyText(s2);
     if (!/✓ estimate: 95\.5 s/.test(t)) throw new Error("verification check not shown");
     if (!/Succeeded/.test(t)) throw new Error("run should be Succeeded");
+    if (!/How Studio verified this run/i.test(t)) throw new Error("verification panel missing");
   });
 
   await test("recently opened lists the project that was opened", async () => {

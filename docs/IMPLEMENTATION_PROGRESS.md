@@ -20,7 +20,8 @@ Last updated: 2026-12-05, M4.3 stages, verification, cost gate, preflight. Gover
 | M4.1 runner core | Done | see below |
 | M4.2 environment and diagnostics | Done | see below |
 | M4.3 stages, verification, cost gate | Done | see below |
-| M4.4 console polish (save log, findings view) | Next | roadmap |
+| M4.4 console polish (save log, findings view) | Done (0.5.1) | save log, verification panel |
+| M4.5 create project via init | Next | roadmap |
 
 ## Takeover audit (2026-12-03)
 **Implemented and working:** Tauri 2 + React 19 + TS + Vite 8 + Tailwind 4; Rust-owned SQLite (rusqlite, WAL, `user_version` migrations, schema v2); settings allowlist; read-only scanner (no symlinks, depth 8, caps, skip lists); import with canonical paths and `ON CONFLICT DO NOTHING`; detail page; display-name rename, archive flag, note; `missing` flag; native folder pickers in Rust (UI never supplies paths to register).
@@ -81,8 +82,12 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
 - Real-world check: real `voice --estimate --json` through the release app on a copy of rust-chapter-3: 284.5 s (4:45), verified; copy byte-identical; Explainroo repo unchanged. Upgrade rehearsal on a copy of the real DB (schema 3 to 4): 5 projects kept, v3 backup written, original untouched.
 - Tests: Rust 100 (definitions validation, argv building, scene ids, all verification rules incl. check classification and render/history hash, cost gate, preflight rules, /proc scan with a live stand-in process, verifier hook, cancel skips verification, ffprobe on a generated video). Frontend 74 in 15 files. E2E 15/15 (new: Estimate end to end with Node confirmation and version acknowledgement).
 
+## M4.4 console polish (2026-12-05)
+- Save log via native dialog (finished runs only; never onto the log itself), verification panel (checks, findings by severity). CI fix for macOS/Windows (dead code outside Linux; /proc-only test helper). Rust 101, frontend 78.
+- CI results on GitHub cannot be read from this environment (no gh/token); the owner reported macOS/Windows failures for 91f1890 by screenshot.
+
 ## Next step
-M4.4 console polish (save log to file, findings view, verification details), then M4.5 create a project with `explainroo init` (scratch folder), then M5 production stages on a throwaway project. See `docs/PRODUCT_ROADMAP.md`.
+M4.5 create a project with `explainroo init` (scratch folder), then M5 production stages on a throwaway project. See `docs/PRODUCT_ROADMAP.md`.
 
 ## History (pre-takeover verification notes)
 
