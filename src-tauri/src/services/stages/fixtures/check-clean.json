@@ -1,0 +1,22 @@
+{
+  "issues": [],
+  "duration": 14.866666666666667,
+  "scenes": 3,
+  "speech": [
+    {
+      "scene": "intro",
+      "matchRate": 1,
+      "nearly": []
+    },
+    {
+      "scene": "main",
+      "matchRate": 1,
+      "nearly": []
+    },
+    {
+      "scene": "outro",
+      "matchRate": 1,
+      "nearly": []
+    }
+  ]
+}

@@ -526,6 +526,7 @@ fn runs_are_listed_newest_first_per_project() {
 fn a_verifier_decides_the_outcome_and_its_checks_are_stored() {
     let f = fixture();
     let extras = RunExtras {
+        notes: vec!["a note for the log".into()],
         capture_stdout: true,
         explainroo_version: Some("0.5.0".into()),
         verifier: Some(Box::new(|info: &FinishInfo<'_>| {
@@ -566,6 +567,11 @@ fn a_verifier_decides_the_outcome_and_its_checks_are_stored() {
     assert_eq!(done.result.unwrap()["facts"]["seconds"], 12.5);
     let studio = f.rec.texts(run.id, Stream::Studio).join("\n");
     assert!(studio.contains("✓ estimate: parsed"), "{studio}");
+    let log = fs::read_to_string(f.db.get_run(run.id).unwrap().log_path.unwrap()).unwrap();
+    assert!(
+        log.contains("[studio] a note for the log"),
+        "notes reach the log"
+    );
     let latest = f.runner.latest_by_stage(f.project).unwrap();
     assert_eq!(latest.len(), 1);
 }
@@ -576,6 +582,7 @@ fn a_cancelled_run_is_never_verified() {
     let called = Arc::new(AtomicBool::new(false));
     let flag = called.clone();
     let extras = RunExtras {
+        notes: vec![],
         capture_stdout: true,
         explainroo_version: None,
         verifier: Some(Box::new(move |_: &FinishInfo<'_>| {

@@ -4,7 +4,17 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.7.0 (not a published release)._
+_Local build 0.8.0 (not a published release)._
+
+### Added (0.8.0)
+- **Check runs from Studio.** Errors it finds put the project in **Review required** and are listed by scene and time; a crash is shown as a failure, not as findings.
+- While the latest Check needs review, later stages ask you to confirm that you want to continue, and the run's log records that choice.
+- **View run** on each stage shows that stage's latest console, verification and findings.
+
+### Fixed (0.8.0)
+- The stage list no longer jumps when the spend line loads (could cause a click on the wrong row).
+
+_Local build 0.7.0:_
 
 ### Added (0.7.0)
 - **Voice runs from Studio** with live progress, a per-scene check of the narration files, and the option to make every scene again (asks first).

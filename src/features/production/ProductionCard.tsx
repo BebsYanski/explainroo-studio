@@ -53,7 +53,7 @@ export function ProductionCard({ projectId }: { projectId: number }) {
       <CardHeader
         title="Production stages"
         icon={<Clapperboard size={16} />}
-        description="Explainroo's stages for this project, in order. Studio checks readiness before a run and verifies every result. Estimate and Voice can run in this version; the other stages show their readiness."
+        description="Explainroo's stages for this project, in order. Studio checks readiness before a run and verifies every result. Estimate, Voice and Check can run in this version; the other stages show their readiness."
       />
       <SpendLine projectId={projectId} refreshKey={view?.stages.map((s) => s.latestRun?.id ?? 0).join(",") ?? ""} />
       {error && <ErrorState className="m-4" title="Could not load the stages" message={error} onRetry={reload} />}
@@ -71,6 +71,8 @@ export function ProductionCard({ projectId }: { projectId: number }) {
                 setLiveRun(runId);
                 reload();
               }}
+              onView={(runId) => setLiveRun(runId)}
+              viewing={liveRun != null && liveRun === s.latestRun?.id}
             />
           ))}
         </ol>
@@ -90,12 +92,16 @@ function StageItem({
   open,
   onToggle,
   onStarted,
+  onView,
+  viewing,
 }: {
   projectId: number;
   stage: StageRow;
   open: boolean;
   onToggle: () => void;
   onStarted: (runId: number) => void;
+  onView: (runId: number) => void;
+  viewing: boolean;
 }) {
   const run = s.latestRun;
   return (
@@ -127,6 +133,11 @@ function StageItem({
             <p className="mt-1 text-xs text-subtle">Not run from Studio yet.</p>
           )}
         </div>
+        {run && !viewing && (
+          <Button size="sm" variant="ghost" onClick={() => onView(run.id)}>
+            View run
+          </Button>
+        )}
         <Button
           size="sm"
           variant="ghost"
@@ -324,10 +335,12 @@ function SpendLine({ projectId, refreshKey }: { projectId: number; refreshKey: s
       alive = false;
     };
   }, [projectId, refreshKey]);
-  if (!spend && !error) return null;
+  // Always render the line (with a placeholder while loading) so the stage rows never jump down.
   return (
     <div className="border-b border-line px-4 py-2 text-xs text-muted" aria-label="Recorded spend">
-      {error ? (
+      {!spend && !error ? (
+        <span className="text-subtle">Reading recorded spend…</span>
+      ) : error ? (
         <span>Spend unknown: {error}</span>
       ) : spend && spend.attempts === 0 ? (
         <span>No paid speech or images recorded in this project's Explainroo history.</span>

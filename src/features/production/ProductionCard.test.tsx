@@ -181,4 +181,26 @@ describe("ProductionCard", () => {
     renderCard();
     expect(await screen.findByText(/No paid speech or images recorded/)).toBeInTheDocument();
   });
+
+  it("opens a past run's console and findings with View run", async () => {
+    const past = makeRun({
+      id: 21,
+      stage: "stage:check",
+      status: "findings",
+      summary: "1 error(s) and 0 other finding(s) need your review.",
+      result: { checks: [], findings: [{ level: "error", scene: "main", t: 0.25, message: "runs off the frame" }], facts: null },
+    });
+    mockInvoke({
+      list_stages: () => view([stage({ id: "check", label: "Check", order: 2, latestRun: past })]),
+      get_run_output: () => ({ run: past, lines: [], firstSeq: 0, truncated: false, active: false }),
+    });
+    renderCard();
+    const row = await screen.findByRole("listitem", { name: "Check" });
+    expect(within(row).getByText("Review required")).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "View run" }));
+    const findings = await screen.findByRole("list", { name: "Findings" });
+    expect(findings).toHaveTextContent("main @ 0.25s");
+    expect(findings).toHaveTextContent("runs off the frame");
+    expect(within(row).queryByRole("button", { name: "View run" })).not.toBeInTheDocument();
+  });
 });

@@ -1,6 +1,6 @@
 //! Production stages: definitions with each stage's latest run, preflight, acknowledging an
-//! untested Explainroo version, starting a stage, and spend from Explainroo's history. Estimate and
-//! Voice may run; the other stages show their readiness until their production milestones.
+//! untested Explainroo version, starting a stage, and spend from Explainroo's history. Estimate,
+//! Voice and Check may run; the other stages show their readiness until their milestones.
 
 use crate::db::{AppError, Db};
 use crate::services::environment::{self, EnvironmentCache, EnvironmentReport, ExplainrooState};
@@ -15,7 +15,7 @@ use std::sync::Arc;
 use tauri::State;
 
 /// Stages that may be started from Studio in this version.
-pub const RUNNABLE_STAGES: &[&str] = &["estimate", "voice"];
+pub const RUNNABLE_STAGES: &[&str] = &["estimate", "voice", "check"];
 pub const STAGE_PREFIX: &str = "stage:";
 
 #[derive(Serialize)]
@@ -114,6 +114,11 @@ async fn prepare(
             .await
             .map_err(|e| AppError::Invalid(format!("process scan failed: {e}")))?
     };
+    let latest_check = runner
+        .latest_by_stage(project_id)?
+        .into_iter()
+        .find(|r| r.stage == format!("{STAGE_PREFIX}check"))
+        .map(|r| (r.id, r.status, r.summary.unwrap_or_default()));
     let report = preflight::evaluate(&preflight::Inputs {
         stage,
         options,
@@ -125,6 +130,7 @@ async fn prepare(
         studio_active_run: runner.active_for(project_id)?.map(|r| r.id),
         external: &external,
         command,
+        latest_check,
     });
     Ok(Prepared {
         report,
@@ -261,7 +267,29 @@ pub async fn start_stage(
     let rule = p.stage.verify.clone();
     let project_dir = p.project_dir.clone();
     let draft = options.iter().any(|o| o == "draft");
+    let mut notes = Vec::new();
+    if p.stage.json {
+        notes.push(
+            "This stage runs in JSON mode: Explainroo prints no progress until it has finished."
+                .to_string(),
+        );
+    }
+    if let Some(c) = p
+        .report
+        .confirmations
+        .iter()
+        .find(|c| c.code == "checkFindings")
+    {
+        notes.push(format!(
+            "You chose to continue although {}",
+            c.message.trim_start_matches("The latest ")
+        ));
+    }
+    if p.report.confirmations.iter().any(|c| c.code == "maySpend") {
+        notes.push("You confirmed that this run may buy speech.".to_string());
+    }
     let extras = RunExtras {
+        notes,
         capture_stdout: p.stage.json,
         explainroo_version: p.env.explainroo.status.version.clone(),
         verifier: Some(Box::new(move |info| {

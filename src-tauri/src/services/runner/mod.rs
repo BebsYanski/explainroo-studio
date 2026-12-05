@@ -150,6 +150,8 @@ pub type Verifier = Box<dyn FnOnce(&FinishInfo<'_>) -> Outcome + Send>;
 /// Optional parts of a run: stage runs capture stdout and verify; diagnostics use neither.
 #[derive(Default)]
 pub struct RunExtras {
+    /// Studio lines written to the console and log right after the command line.
+    pub notes: Vec<String>,
     pub capture_stdout: bool,
     pub verifier: Option<Verifier>,
     pub explainroo_version: Option<String>,
@@ -341,6 +343,9 @@ impl Runner {
         });
         let mut buffer = OutputBuffer::new(log_file, self.cfg.log_cap_bytes, self.cfg.memory_lines);
         buffer.push(Stream::Studio, format!("$ {}", shell_words(&argv)));
+        for note in &extras.notes {
+            buffer.push(Stream::Studio, note.clone());
+        }
 
         let mut cmd = Command::new(&spec.program);
         cmd.args(&spec.args)

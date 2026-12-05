@@ -1,0 +1,29 @@
+{
+  "issues": [
+    {
+      "level": "error",
+      "scene": "main",
+      "t": 0.25,
+      "message": "\"This sentence is deliberately far too...\" runs off the frame (-67,-1947 to 1987,3021 in a 1920x1080 frame)"
+    }
+  ],
+  "duration": 14.866666666666667,
+  "scenes": 3,
+  "speech": [
+    {
+      "scene": "intro",
+      "matchRate": 1,
+      "nearly": []
+    },
+    {
+      "scene": "main",
+      "matchRate": 1,
+      "nearly": []
+    },
+    {
+      "scene": "outro",
+      "matchRate": 1,
+      "nearly": []
+    }
+  ]
+}

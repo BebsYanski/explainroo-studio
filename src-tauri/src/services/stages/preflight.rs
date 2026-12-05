@@ -47,6 +47,8 @@ pub struct Inputs<'a> {
     pub studio_active_run: Option<i64>,
     pub external: &'a ScanResult,
     pub command: Vec<String>,
+    /// The latest Check run of this project: (run id, status, summary).
+    pub latest_check: Option<(i64, crate::services::runner::RunStatus, String)>,
 }
 
 fn item(code: &'static str, message: impl Into<String>, action: Option<&'static str>) -> Item {
@@ -200,6 +202,17 @@ pub fn evaluate(i: &Inputs<'_>) -> PreflightReport {
         warnings.push(item("variants", "This project defines extra sizes or languages. Studio runs the default size and language only.", None));
     }
 
+    // Unresolved Check findings are never bypassed silently (ARCHITECTURE 4.10).
+    if let Some((run, crate::services::runner::RunStatus::Findings, summary)) = &i.latest_check
+        && ["sheet", "still", "render", "verify"].contains(&s.id.as_str())
+    {
+        confirmations.push(item(
+            "checkFindings",
+            format!("The latest Check (run #{run}) needs review: {summary} Continuing does not fix them."),
+            None,
+        ));
+    }
+
     // Cost.
     let cost = cost::assess(i.video, s.may_buy_speech);
     if cost.may_spend {
@@ -303,6 +316,7 @@ mod tests {
         video: Value,
         scan: ScanResult,
         active: Option<i64>,
+        check: Option<(i64, crate::services::runner::RunStatus, String)>,
     }
 
     fn fx() -> Fx {
@@ -322,6 +336,7 @@ mod tests {
                 processes: vec![],
             },
             active: None,
+            check: None,
         }
     }
 
@@ -337,6 +352,7 @@ mod tests {
             studio_active_run: f.active,
             external: &f.scan,
             command: vec!["node".into()],
+            latest_check: f.check.clone(),
         })
     }
 
@@ -452,6 +468,37 @@ mod tests {
         assert!(run(&f, "render", &[]).warnings.is_empty());
         f.video = json!({"voice": "af_heart", "sizes": {"shorts": {}}});
         assert_eq!(codes(&run(&f, "render", &[]).warnings), ["variants"]);
+    }
+
+    #[test]
+    fn unresolved_check_findings_need_an_explicit_decision_for_later_stages() {
+        let mut f = fx();
+        f.check = Some((
+            12,
+            crate::services::runner::RunStatus::Findings,
+            "1 error(s) and 0 other finding(s) need your review.".into(),
+        ));
+        assert_eq!(
+            codes(&run(&f, "sheet", &[]).confirmations),
+            ["checkFindings"]
+        );
+        assert!(
+            run(&f, "render", &[])
+                .confirmations
+                .iter()
+                .any(|c| c.message.contains("run #12"))
+        );
+        assert!(
+            run(&f, "check", &[]).confirmations.is_empty(),
+            "running Check again needs no confirmation"
+        );
+        assert!(run(&f, "voice", &[]).confirmations.is_empty());
+        f.check = Some((
+            13,
+            crate::services::runner::RunStatus::Succeeded,
+            "No problems found.".into(),
+        ));
+        assert!(run(&f, "sheet", &[]).confirmations.is_empty());
     }
 
     #[test]

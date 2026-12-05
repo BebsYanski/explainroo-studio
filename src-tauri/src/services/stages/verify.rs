@@ -702,6 +702,47 @@ mod tests {
         assert!(crash.summary.contains("Chrome closed"));
     }
 
+    /// Real `check --json` output from Explainroo 0.5.0 (2026-12-05), with paths scrubbed:
+    /// a clean project, one with a deliberate overflow, and one with a scenes.js syntax error.
+    #[test]
+    fn real_check_output_is_classified_correctly() {
+        let p = project();
+        let clean = verify(
+            "check",
+            &ctx(&p, Some(0), include_str!("fixtures/check-clean.json"), &[]),
+        );
+        assert_eq!(
+            (clean.status, clean.summary.as_str()),
+            (RunStatus::Succeeded, "No problems found in 3 scenes.")
+        );
+        let found = verify(
+            "check",
+            &ctx(
+                &p,
+                Some(1),
+                include_str!("fixtures/check-findings.json"),
+                &[],
+            ),
+        );
+        assert_eq!(found.status, RunStatus::Findings);
+        assert_eq!(found.findings.len(), 1);
+        assert_eq!(
+            (found.findings[0].scene.as_deref(), found.findings[0].t),
+            (Some("main"), Some(0.25))
+        );
+        assert!(found.findings[0].message.contains("runs off the frame"));
+        let crash = verify(
+            "check",
+            &ctx(&p, Some(1), include_str!("fixtures/check-crash.json"), &[]),
+        );
+        assert_eq!(crash.status, RunStatus::Failed);
+        assert!(
+            crash.summary.contains("engine failed to start"),
+            "{}",
+            crash.summary
+        );
+    }
+
     #[test]
     fn check_output_that_does_not_fit_is_unverified_never_passed() {
         let p = project();

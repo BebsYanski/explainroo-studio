@@ -5,7 +5,7 @@ export const runStatusLabel: Record<RunStatus, string> = {
   running: "Running",
   succeeded: "Succeeded",
   failed: "Failed",
-  findings: "Findings",
+  findings: "Review required",
   cancelled: "Cancelled",
   interrupted: "Interrupted",
   unverified: "Unverified",

@@ -1,0 +1,4 @@
+{
+  "error": "engine failed to start: Unexpected token '{'",
+  "stack": "Error: engine failed to start: Unexpected token '{'\n    at openEngine (file:///path/to/explainroo/src/browser.js:118:23)\n    at async withEngine (file:///path/to/explainroo/src/pipeline.js:109:17)\n    at async check (file:///path/to/explainroo/src/qa.js:242:22)\n    at async main (file:///path/to/explainroo/src/cli.js:283:19)"
+}

@@ -71,6 +71,11 @@ writeFileSync(
     "  console.log('total ' + ids.length + ' scenes');",
     "  process.exit(0);",
     "}",
+    "if (a[0] === 'check' && a.includes('--json')) {",
+    "  const dir = a[1]; const scenes = fs.existsSync(dir + '/scenes.js') ? fs.readFileSync(dir + '/scenes.js', 'utf8') : '';",
+    "  if (scenes.includes('OVERFLOW')) { console.log(JSON.stringify({ issues: [{ level: 'error', scene: 'end', t: 0.25, message: 'text runs off the frame' }], duration: 5, scenes: 2 }, null, 2)); process.exit(1); }",
+    "  console.log(JSON.stringify({ issues: [], duration: 5, scenes: 2 }, null, 2)); process.exit(0);",
+    "}",
     "if (a[0] === 'init') {",
     "  const dir = a[1]; const title = (a.find((x) => x.startsWith('--title=')) || '').slice(8);",
     "  fs.mkdirSync(dir + '/assets', { recursive: true });",
@@ -419,6 +424,29 @@ try {
     if (!existsSync(join(videos, "alpha", "build", "voice", "end.wav"))) throw new Error("narration not written");
     await s2.route("#/projects");
     await s2.waitFor(async () => /Production: In progress/.test(await s2.text("a[aria-label=alpha]")), "production status");
+  });
+
+  await test("check: a clean result passes; findings mean Review required and later stages need an explicit decision", async () => {
+    await s2.route("#/projects/1");
+    await s2.waitText("h1", /^alpha$/);
+    await s2.click(`//li[@aria-label='Check']//button[normalize-space()='Prepare']`);
+    await s2.waitFor(async () => /Ready/.test(await s2.text("[aria-label='Check readiness']")), "check ready");
+    await s2.click(byText("button", "Run Check"));
+    await s2.waitFor(async () => /No problems found in 2 scenes/.test(await bodyText(s2)), "clean check", 20000);
+    if (!/JSON mode: Explainroo prints no progress/.test(await bodyText(s2))) throw new Error("JSON-mode note missing");
+    // Break the scenes on purpose and check again.
+    writeFileSync(join(videos, "alpha", "scenes.js"), "// OVERFLOW\n");
+    // The panel is still open from the first run (Prepare toggles it): re-check instead.
+    await s2.click(`//div[@aria-label='Check readiness']//button[normalize-space()='Re-check']`);
+    await s2.waitFor(async () => /Ready/.test(await s2.text("[aria-label='Check readiness']")), "check ready again");
+    await s2.click(byText("button", "Run Check"));
+    await s2.waitFor(async () => /1 error\(s\) and 0 other finding\(s\) need your review/.test(await bodyText(s2)), "findings", 20000);
+    const findings = await s2.text("[aria-label='Findings']");
+    if (!/end @ 0\.25s/.test(findings) || !/text runs off the frame/.test(findings)) throw new Error("findings panel: " + findings);
+    await s2.click(`//li[@aria-label='Contact sheet']//button[normalize-space()='Check readiness']`);
+    await s2.waitFor(async () => /needs review: 1 error/.test(await s2.text("[aria-label='Contact sheet readiness']")), "decision required");
+    await s2.route("#/projects");
+    await s2.waitFor(async () => /Production: Review required/.test(await s2.text("a[aria-label=alpha]")), "review required status");
   });
 
   await test("new project: created with explainroo init in a new folder, registered and opened", async () => {
