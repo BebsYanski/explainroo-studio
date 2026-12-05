@@ -7,7 +7,9 @@ use std::sync::Condvar;
 struct Recorder {
     lines: Mutex<Vec<(i64, OutputLine)>>,
     states: Mutex<Vec<RunRecord>>,
-    changed: Condvar,
+    // One condition variable per mutex: macOS refuses a condvar used with two mutexes.
+    lines_changed: Condvar,
+    states_changed: Condvar,
 }
 
 impl RunObserver for Recorder {
@@ -16,11 +18,11 @@ impl RunObserver for Recorder {
             .lock()
             .unwrap()
             .extend(lines.iter().map(|l| (run_id, l.clone())));
-        self.changed.notify_all();
+        self.lines_changed.notify_all();
     }
     fn on_state(&self, run: &RunRecord) {
         self.states.lock().unwrap().push(run.clone());
-        self.changed.notify_all();
+        self.states_changed.notify_all();
     }
 }
 
@@ -41,7 +43,7 @@ impl Recorder {
                 !left.is_zero(),
                 "run {run_id} did not finish within {timeout:?}"
             );
-            states = self.changed.wait_timeout(states, left).unwrap().0;
+            states = self.states_changed.wait_timeout(states, left).unwrap().0;
         }
     }
 
@@ -65,7 +67,7 @@ impl Recorder {
             }
             let left = end.saturating_duration_since(Instant::now());
             assert!(!left.is_zero(), "expected output did not appear");
-            lines = self.changed.wait_timeout(lines, left).unwrap().0;
+            lines = self.lines_changed.wait_timeout(lines, left).unwrap().0;
         }
     }
 }
