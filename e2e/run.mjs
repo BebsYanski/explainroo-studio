@@ -62,6 +62,15 @@ writeFileSync(
     "if (a[0] === 'themes') { console.log(JSON.stringify({ themes: { paper: 'hand-drawn', midnight: 'dark' } })); process.exit(0); }",
     "if (a[0] === 'formats') { console.log(JSON.stringify({ formats: [{ name: 'youtube', width: 1920, height: 1080, use: 'wide' }] })); process.exit(0); }",
     "if (a[0] === 'voices') { console.log(JSON.stringify({ voices: { af_heart: 'American English, female (default)' }, languages: { af_heart: 'en' } })); process.exit(0); }",
+    "if (a[0] === 'history') { console.log(JSON.stringify({ open: [], spend: { usd: 0, attempts: 0, unknown_price: 0, may_have_cost_usd: 0, characters: {} }, versions: [], jobs: [] })); process.exit(0); }",
+    "if (a[0] === 'voice' && !a.includes('--estimate')) {",
+    "  const dir = a[1]; const ids = [...fs.readFileSync(dir + '/script.md', 'utf8').matchAll(/^##\\s+(\\S+)/gm)].map((m) => m[1]);",
+    "  fs.mkdirSync(dir + '/build/voice', { recursive: true });",
+    "  ids.forEach((id, i) => { console.error('voice scene ' + (i + 1) + '/' + ids.length + ' ' + id + ': made'); fs.writeFileSync(dir + '/build/voice/' + id + '.wav', 'RIFF'); fs.writeFileSync(dir + '/build/voice/' + id + '.json', '{}'); });",
+    "  fs.writeFileSync(dir + '/build/timeline.json', '{}');",
+    "  console.log('total ' + ids.length + ' scenes');",
+    "  process.exit(0);",
+    "}",
     "if (a[0] === 'init') {",
     "  const dir = a[1]; const title = (a.find((x) => x.startsWith('--title=')) || '').slice(8);",
     "  fs.mkdirSync(dir + '/assets', { recursive: true });",
@@ -395,6 +404,21 @@ try {
     if (!/✓ estimate: 95\.5 s/.test(t)) throw new Error("verification check not shown");
     if (!/Succeeded/.test(t)) throw new Error("run should be Succeeded");
     if (!/How Studio verified this run/i.test(t)) throw new Error("verification panel missing");
+  });
+
+  await test("voice: runs with live progress, is verified per scene, and moves the project to In progress", async () => {
+    await s2.route("#/projects/1");
+    await s2.waitText("h1", /^alpha$/);
+    await s2.waitFor(async () => /No paid speech or images recorded/.test(await bodyText(s2)), "spend line");
+    await s2.click(`//li[@aria-label='Voice']//button[normalize-space()='Prepare']`);
+    await s2.waitFor(async () => /Ready/.test(await s2.text("[aria-label='Voice readiness']")), "voice ready");
+    await s2.click(byText("button", "Run Voice"));
+    await s2.waitFor(async () => /Narration ready for 2 scenes/.test(await bodyText(s2)), "voice verified", 20000);
+    const t = await bodyText(s2);
+    if (!/voice scene 2\/2 end: made/.test(t)) throw new Error("progress lines missing");
+    if (!existsSync(join(videos, "alpha", "build", "voice", "end.wav"))) throw new Error("narration not written");
+    await s2.route("#/projects");
+    await s2.waitFor(async () => /Production: In progress/.test(await s2.text("a[aria-label=alpha]")), "production status");
   });
 
   await test("new project: created with explainroo init in a new folder, registered and opened", async () => {

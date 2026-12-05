@@ -132,4 +132,53 @@ describe("ProductionCard", () => {
     emitTauriEvent("run-state", latest);
     expect(await screen.findByText(/About 1:36 long/)).toBeInTheDocument();
   });
+
+  it("offers stage options, re-checks with them, and sends them with the run", async () => {
+    const voice = stage({
+      id: "voice",
+      label: "Voice",
+      order: 1,
+      mayBuySpeech: true,
+      options: [{ id: "force", flag: "--force", label: "Make every scene again", confirm: "Makes every scene again." }],
+    });
+    mockInvoke({
+      list_stages: () => view([voice]),
+      preflight_stage: (args) =>
+        ready({
+          stage: "voice",
+          confirmations: (args!.options as string[]).includes("force") ? [{ code: "option", message: "Makes every scene again.", action: null }] : [],
+        }),
+      start_stage: () => makeRun({ id: 8, stage: "stage:voice", status: "running" }),
+      get_run_output: () => ({ run: makeRun({ id: 8, stage: "stage:voice", status: "running" }), lines: [], firstSeq: 0, truncated: false, active: true }),
+    });
+    renderCard();
+    await userEvent.click(await screen.findByRole("button", { name: "Prepare" }));
+    await userEvent.click(await screen.findByLabelText(/Make every scene again/));
+    const confirm = await screen.findByLabelText("Makes every scene again.");
+    expect(screen.getByRole("button", { name: /Run Voice/ })).toBeDisabled();
+    await userEvent.click(confirm);
+    await userEvent.click(screen.getByRole("button", { name: /Run Voice/ }));
+    expect(invokedCalls("start_stage")).toEqual([{ projectId: 7, stage: "voice", options: ["force"], confirmed: ["option"] }]);
+  });
+
+  it("shows spend from Explainroo's history, never an estimate", async () => {
+    mockInvoke({
+      list_stages: () => view([stage({})]),
+      get_project_spend: () => ({ usd: 1.5, attempts: 3, unknownPrice: 1, mayHaveCostUsd: 0.2, openJobs: 1, versions: 0 }),
+    });
+    renderCard();
+    const line = await screen.findByLabelText("Recorded spend");
+    expect(line).toHaveTextContent("Recorded spend: $1.50 over 3 paid attempts");
+    expect(line).toHaveTextContent("1 with unknown price");
+    expect(line).toHaveTextContent("1 unfinished paid job");
+  });
+
+  it("says plainly when nothing paid was recorded", async () => {
+    mockInvoke({
+      list_stages: () => view([stage({})]),
+      get_project_spend: () => ({ usd: 0, attempts: 0, unknownPrice: 0, mayHaveCostUsd: 0, openJobs: 0, versions: 0 }),
+    });
+    renderCard();
+    expect(await screen.findByText(/No paid speech or images recorded/)).toBeInTheDocument();
+  });
 });

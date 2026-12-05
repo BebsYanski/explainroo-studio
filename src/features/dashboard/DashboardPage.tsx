@@ -35,12 +35,14 @@ import {
   type Dashboard,
   type DependencyBrief,
   type ExplainrooStatus,
+  type ProductionStatus,
 } from "../../lib/api";
 import { useAsync } from "../../lib/hooks";
 import { relativeTime } from "../../lib/format";
 import { cn } from "../../lib/cn";
 import { ProjectRow } from "../projects/ProjectCard";
 import { NewProjectDialog } from "../projects/NewProjectDialog";
+import { ProductionStatusDot } from "../projects/status";
 
 export default function DashboardPage() {
   const load = useCallback(() => getDashboard(), []);
@@ -134,7 +136,7 @@ function DashboardBody({
         </Card>
         <div className="space-y-4">
           <ExplainrooCard status={data.explainroo} dependencies={data.dependencies} />
-          <ProductionCard tracked={data.production.tracked} />
+          <ProductionCard production={data.production} />
         </div>
       </div>
     );
@@ -197,7 +199,7 @@ function DashboardBody({
           )}
         </Card>
         <div className="space-y-4">
-          <ProductionCard tracked={data.production.tracked} />
+          <ProductionCard production={data.production} />
           <ExplainrooCard status={data.explainroo} dependencies={data.dependencies} />
           <Card>
             <CardBody className="flex items-center justify-between gap-3 py-3">
@@ -247,19 +249,32 @@ function Stat({
   );
 }
 
-function ProductionCard({ tracked }: { tracked: boolean }) {
+function ProductionCard({ production }: { production: Dashboard["production"] }) {
+  const order: ProductionStatus[] = ["running", "reviewRequired", "failed", "cancelled", "inProgress", "completed", "notStarted"];
+  const rows = order.filter((s) => (production.byStatus[s] ?? 0) > 0);
   return (
     <Card>
-      <CardHeader title="Production" icon={<Activity size={16} />} description="Runs, renders and reviews" />
+      <CardHeader title="Production" icon={<Activity size={16} />} description="Active projects by production status" />
       <CardBody className="text-sm">
-        {tracked ? null : (
+        {!production.tracked ? (
           <>
-            <p className="text-muted">
-              Not tracked yet. Studio has recorded no production runs, so it shows no production statistics.
-            </p>
+            <p className="text-muted">Not tracked yet. Studio has recorded no production runs, so it shows no production statistics.</p>
             <p className="mt-2 text-xs text-subtle">
-              Running stages from Studio arrives with the process runner. Renders you make in a terminal will be
-              counted once Studio reads Explainroo's history.
+              Run a stage from a project page to start tracking. Renders you make in a terminal will be counted once Studio reads Explainroo's history.
+            </p>
+          </>
+        ) : (
+          <>
+            <ul className="space-y-1.5" aria-label="Production statuses">
+              {rows.map((s) => (
+                <li key={s} className="flex items-center justify-between">
+                  <ProductionStatusDot status={s} />
+                  <span className="tabular-nums">{production.byStatus[s]}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-subtle">
+              From {production.runsRecorded} stage run{production.runsRecorded === 1 ? "" : "s"} in Studio. Terminal runs are not counted yet.
             </p>
           </>
         )}

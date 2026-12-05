@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { RunConsole } from "./RunConsole";
+import { RunConsole, lineClass } from "./RunConsole";
 import { ToastProvider } from "../../components/ui";
 import { emitTauriEvent, invokedCalls, makeRun, mockInvoke } from "../../test/utils";
 import type { OutputLine } from "../../lib/api";
@@ -121,5 +121,12 @@ describe("RunConsole", () => {
     });
     renderConsole();
     expect(await screen.findByRole("button", { name: /Save log/ })).toBeDisabled();
+  });
+
+  it("colours by meaning: Explainroo progress on stderr is not a warning", () => {
+    expect(lineClass(line(0, "voice: scene 2/6", "stderr"))).toBe("text-fg/85");
+    expect(lineClass(line(0, "error: script.md is missing", "stderr"))).toBe("text-danger");
+    expect(lineClass(line(0, "Warning: slow machine", "stdout"))).toBe("text-warning");
+    expect(lineClass(line(0, "✗ media: no file", "studio"))).toBe("text-info");
   });
 });

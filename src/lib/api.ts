@@ -141,7 +141,7 @@ export interface Dashboard {
   scanRootCount: number;
   explainroo: ExplainrooStatus;
   dependencies: DependencyBrief[];
-  production: { tracked: boolean; runsRecorded: number };
+  production: { tracked: boolean; runsRecorded: number; byStatus: Partial<Record<ProductionStatus, number>> };
 }
 export const getDashboard = () => invoke<Dashboard>("get_dashboard");
 export const markProjectOpened = (id: number) => invoke<void>("mark_project_opened", { id });
@@ -394,3 +394,14 @@ export interface NewProjectRequest {
 export const getCreateCatalog = () => invoke<CreateCatalog>("get_create_catalog");
 export const pickLocation = () => invoke<string | null>("pick_location");
 export const createProject = (r: NewProjectRequest) => invoke<Project>("create_project", { ...r });
+
+// ---- M5.1: spend from explainroo history ----
+export interface Spend {
+  usd: number;
+  attempts: number;
+  unknownPrice: number;
+  mayHaveCostUsd: number;
+  openJobs: number;
+  versions: number;
+}
+export const getProjectSpend = (projectId: number) => invoke<Spend>("get_project_spend", { projectId });

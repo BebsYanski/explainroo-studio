@@ -5,12 +5,14 @@ import { Badge, Button, Card, CardHeader, ErrorState, Skeleton, useToast } from 
 import {
   acknowledgeExplainrooVersion,
   errorMessage,
+  getProjectSpend,
   listStages,
   onRunState,
   preflightStage,
   startStage,
   type PreflightItem,
   type PreflightReport,
+  type Spend,
   type StageRow,
   type StagesView,
 } from "../../lib/api";
@@ -51,8 +53,9 @@ export function ProductionCard({ projectId }: { projectId: number }) {
       <CardHeader
         title="Production stages"
         icon={<Clapperboard size={16} />}
-        description="Explainroo's stages for this project, in order. Studio checks readiness before a run and verifies every result. In this version only Estimate can run; the other stages show their readiness."
+        description="Explainroo's stages for this project, in order. Studio checks readiness before a run and verifies every result. Estimate and Voice can run in this version; the other stages show their readiness."
       />
+      <SpendLine projectId={projectId} refreshKey={view?.stages.map((s) => s.latestRun?.id ?? 0).join(",") ?? ""} />
       {error && <ErrorState className="m-4" title="Could not load the stages" message={error} onRetry={reload} />}
       {!view && !error && <Skeleton className="m-4 h-40" />}
       {view && (
@@ -144,12 +147,13 @@ function Readiness({ projectId, stage, onStarted }: { projectId: number; stage: 
   const [report, setReport] = useState<PreflightReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [accepted, setAccepted] = useState<Set<string>>(new Set());
+  const [options, setOptions] = useState<string[]>([]);
   const [starting, setStarting] = useState(false);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
     let alive = true;
-    preflightStage(projectId, stage.id)
+    preflightStage(projectId, stage.id, options)
       .then((r) => {
         if (!alive) return;
         setReport(r);
@@ -160,7 +164,7 @@ function Readiness({ projectId, stage, onStarted }: { projectId: number; stage: 
     return () => {
       alive = false;
     };
-  }, [projectId, stage.id, tick]);
+  }, [projectId, stage.id, tick, options]);
 
   const recheck = () => setTick((t) => t + 1);
 
@@ -176,7 +180,7 @@ function Readiness({ projectId, stage, onStarted }: { projectId: number; stage: 
   const run = () => {
     if (!report) return;
     setStarting(true);
-    startStage(projectId, stage.id, [], [...accepted])
+    startStage(projectId, stage.id, options, [...accepted])
       .then((r) => onStarted(r.id))
       .catch((e) => {
         push("error", errorMessage(e));
@@ -202,6 +206,23 @@ function Readiness({ projectId, stage, onStarted }: { projectId: number; stage: 
         )}
         <span className="text-xs text-muted">{report.cost.explanation}</span>
       </div>
+      {stage.runnable && stage.options.length > 0 && (
+        <fieldset className="space-y-1">
+          <legend className="text-xs font-medium">Options</legend>
+          {stage.options.map((o) => (
+            <label key={o.id} className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                className="accent-(--c-accent)"
+                checked={options.includes(o.id)}
+                onChange={(e) => setOptions((prev) => (e.target.checked ? [...prev, o.id] : prev.filter((x) => x !== o.id)))}
+              />
+              <span>{o.label}</span>
+              <code className="font-mono text-[11px] text-subtle">{o.flag}</code>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <ItemList items={report.blockers} kind="blocker" onAcknowledge={acknowledge} />
       <ItemList items={report.warnings} kind="warning" />
       {report.confirmations.length > 0 && (
@@ -283,5 +304,43 @@ function ItemList({ items, kind, onAcknowledge }: { items: PreflightItem[]; kind
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Spend Explainroo recorded for this project (read from its history). Never estimated by Studio. */
+function SpendLine({ projectId, refreshKey }: { projectId: number; refreshKey: string }) {
+  const [spend, setSpend] = useState<Spend | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    getProjectSpend(projectId)
+      .then((s) => {
+        if (!alive) return;
+        setSpend(s);
+        setError(null);
+      })
+      .catch((e) => alive && setError(errorMessage(e)));
+    return () => {
+      alive = false;
+    };
+  }, [projectId, refreshKey]);
+  if (!spend && !error) return null;
+  return (
+    <div className="border-b border-line px-4 py-2 text-xs text-muted" aria-label="Recorded spend">
+      {error ? (
+        <span>Spend unknown: {error}</span>
+      ) : spend && spend.attempts === 0 ? (
+        <span>No paid speech or images recorded in this project's Explainroo history.</span>
+      ) : (
+        spend && (
+          <span>
+            Recorded spend: <span className="font-medium text-fg">${spend.usd.toFixed(2)}</span> over {spend.attempts} paid attempt{spend.attempts === 1 ? "" : "s"}
+            {spend.unknownPrice > 0 && <> · {spend.unknownPrice} with unknown price</>}
+            {spend.mayHaveCostUsd > 0 && <> · up to ${spend.mayHaveCostUsd.toFixed(2)} more may have been charged</>}
+            {spend.openJobs > 0 && <> · {spend.openJobs} unfinished paid job{spend.openJobs === 1 ? "" : "s"}</>}
+          </span>
+        )
+      )}
+    </div>
   );
 }

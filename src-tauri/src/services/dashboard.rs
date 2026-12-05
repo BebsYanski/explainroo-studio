@@ -18,12 +18,15 @@ pub struct ProjectCounts {
     pub templates: usize,
 }
 
-/// Production history needs the runner (M4/M5). Until then nothing is counted.
+/// Production counts from Studio's own stage runs. Renders made in a terminal are not counted
+/// until Studio reads Explainroo's history for every project (M5.4).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProductionSummary {
     pub tracked: bool,
     pub runs_recorded: usize,
+    /// Active (not archived) projects per production status.
+    pub by_status: std::collections::BTreeMap<String, usize>,
 }
 
 #[derive(Serialize)]
@@ -59,6 +62,17 @@ pub fn counts(projects: &[Project]) -> ProjectCounts {
 }
 
 impl Db {
+    /// Production stage runs recorded by Studio (Estimate and diagnostics excluded).
+    fn count_stage_runs(&self) -> Result<usize, AppError> {
+        let conn = self.lock()?;
+        let n: i64 = conn.query_row(
+            "SELECT count(*) FROM runs WHERE stage LIKE 'stage:%' AND stage <> 'stage:estimate'",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(n as usize)
+    }
+
     pub fn dashboard(&self) -> Result<Dashboard, AppError> {
         let all = self.list_projects()?;
         let recently_opened = self.query_projects(&format!(
@@ -78,9 +92,21 @@ impl Db {
             scan_root_count: self.scan_root_paths()?.len(),
             explainroo: explainroo_status(settings.get("explainroo_path").map(String::as_str)),
             dependencies: Vec::new(),
-            production: ProductionSummary {
-                tracked: false,
-                runs_recorded: 0,
+            production: {
+                let runs_recorded = self.count_stage_runs()?;
+                let mut by_status = std::collections::BTreeMap::new();
+                for p in all.iter().filter(|p| !p.archived) {
+                    let key = serde_json::to_value(p.production)
+                        .ok()
+                        .and_then(|v| v.as_str().map(str::to_string))
+                        .unwrap_or_default();
+                    *by_status.entry(key).or_insert(0) += 1;
+                }
+                ProductionSummary {
+                    tracked: runs_recorded > 0,
+                    runs_recorded,
+                    by_status,
+                }
             },
         })
     }

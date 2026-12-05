@@ -9,11 +9,17 @@ import { useRunOutput, useTicker } from "./hooks";
 import { RunStatusDot, stageLabel } from "./labels";
 import { VerificationPanel } from "./VerificationPanel";
 
-const streamClass: Record<OutputLine["stream"], string> = {
-  stdout: "text-fg",
-  stderr: "text-warning",
-  studio: "text-info",
-};
+/**
+ * Colour by meaning, not by stream: Explainroo writes its normal progress to stderr, so stderr
+ * alone is not a warning. Studio's own lines are blue; lines that read as errors or warnings
+ * are red or amber.
+ */
+export function lineClass(l: OutputLine): string {
+  if (l.stream === "studio") return "text-info";
+  if (/^\s*(error\b|fatal\b|✗)/i.test(l.text)) return "text-danger";
+  if (/^\s*(warn(ing)?\b|!)/i.test(l.text)) return "text-warning";
+  return l.stream === "stderr" ? "text-fg/85" : "text-fg";
+}
 
 /** Live console for one run: status, elapsed time, exit code, output, copy and cancel. */
 export function RunConsole({ runId }: { runId: number }) {
@@ -112,7 +118,7 @@ export function RunConsole({ runId }: { runId: number }) {
           )}
           {lines.length === 0 && <div className="text-subtle">{running ? "Waiting for output…" : "No output."}</div>}
           {lines.map((l) => (
-            <div key={l.seq} className={cn("break-all whitespace-pre-wrap", streamClass[l.stream])} data-stream={l.stream}>
+            <div key={l.seq} className={cn("break-all whitespace-pre-wrap", lineClass(l))} data-stream={l.stream}>
               {l.text || " "}
             </div>
           ))}

@@ -1,6 +1,6 @@
 [package]
 name = "explainroo-studio"
-version = "0.6.0"
+version = "0.7.0"
 description = "Explainroo Studio: a local-first desktop workspace for Explainroo video projects"
 authors = ["Explainroo Studio contributors"]
 license = "MIT"

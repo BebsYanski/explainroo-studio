@@ -34,9 +34,8 @@ pub struct Project {
     pub production: ProductionStatus,
 }
 
-/// Production status, kept separate from the lifecycle (active/archived).
-/// Until the runner exists (M4/M5) Studio has no runs, so every project is `NotStarted`;
-/// this is the single place where the derivation from `runs` will live.
+/// Production status, kept separate from the lifecycle (active/archived), derived from Studio's
+/// stage runs (ARCHITECTURE 5). `Completed` needs a verified final render (M5.4).
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "camelCase")]
 #[expect(
@@ -85,6 +84,18 @@ fn map_project(r: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
         last_opened_at: r.get(9)?,
         production: ProductionStatus::NotStarted,
     })
+}
+
+/// Production status from the latest production stage run (Estimate and diagnostics excluded).
+pub fn production_from_run(status: Option<&str>) -> ProductionStatus {
+    match status {
+        None => ProductionStatus::NotStarted,
+        Some("running") => ProductionStatus::Running,
+        Some("findings") => ProductionStatus::ReviewRequired,
+        Some("failed" | "unverified") => ProductionStatus::Failed,
+        Some("cancelled" | "interrupted") => ProductionStatus::Cancelled,
+        Some(_) => ProductionStatus::InProgress,
+    }
 }
 
 impl Db {
@@ -230,12 +241,36 @@ impl Db {
     /// File-system checks run before the database lock is taken, so a slow drive never blocks
     /// other database users.
     pub(crate) fn query_projects(&self, sql: &str) -> Result<Vec<Project>, AppError> {
-        let mut projects = {
+        self.query_projects_with(sql, &[])
+    }
+
+    pub(crate) fn query_projects_with(
+        &self,
+        sql: &str,
+        args: &[&dyn rusqlite::ToSql],
+    ) -> Result<Vec<Project>, AppError> {
+        let (mut projects, latest) = {
             let conn = self.lock()?;
             let mut stmt = conn.prepare(sql)?;
-            stmt.query_map([], map_project)?
-                .collect::<Result<Vec<_>, _>>()?
+            let projects = stmt
+                .query_map(args, map_project)?
+                .collect::<Result<Vec<_>, _>>()?;
+            // Latest production stage run per project.
+            let mut runs = conn.prepare(
+                "SELECT project_id, status FROM runs r
+                 WHERE stage LIKE 'stage:%' AND stage <> 'stage:estimate' AND id = (
+                     SELECT id FROM runs WHERE project_id = r.project_id
+                       AND stage LIKE 'stage:%' AND stage <> 'stage:estimate'
+                     ORDER BY started_at DESC, id DESC LIMIT 1)",
+            )?;
+            let latest: std::collections::HashMap<i64, String> = runs
+                .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+                .collect::<Result<_, _>>()?;
+            (projects, latest)
         };
+        for p in &mut projects {
+            p.production = production_from_run(latest.get(&p.id).map(String::as_str));
+        }
         let changed: Vec<(i64, bool)> = projects
             .iter_mut()
             .filter_map(|p| {
@@ -272,19 +307,12 @@ impl Db {
     }
 
     pub fn get_project(&self, id: i64) -> Result<Project, AppError> {
-        let conn = self.lock()?;
-        let found = conn.query_row(
+        self.query_projects_with(
             &format!("SELECT {PROJECT_COLUMNS} FROM projects WHERE id = ?1"),
-            params![id],
-            map_project,
-        );
-        match found {
-            Ok(p) => Ok(p),
-            Err(rusqlite::Error::QueryReturnedNoRows) => {
-                Err(AppError::Invalid("project not found".to_string()))
-            }
-            Err(e) => Err(e.into()),
-        }
+            &[&id],
+        )?
+        .pop()
+        .ok_or_else(|| AppError::Invalid("project not found".to_string()))
     }
 
     /// Display name only. The folder on disk is never renamed.
@@ -534,6 +562,60 @@ mod tests {
         db.import_paths(&[project(&t.path().join("videos/_template"))])
             .unwrap();
         assert!(db.list_projects().unwrap()[0].is_template);
+    }
+
+    #[test]
+    fn production_status_follows_the_latest_production_run() {
+        let (t, db) = setup();
+        db.import_paths(&[project(&t.path().join("videos/demo"))])
+            .unwrap();
+        let id = db.list_projects().unwrap()[0].id;
+        let add = |stage: &str, status: &str| {
+            db.lock()
+                .unwrap()
+                .execute(
+                    "INSERT INTO runs (project_id, mode, stage, argv_json, status, started_at)
+                     VALUES (?1, 'guided', ?2, '[]', ?3, strftime('%Y-%m-%d %H:%M:%f', 'now'))",
+                    params![id, stage, status],
+                )
+                .unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(
+            db.get_project(id).unwrap().production,
+            ProductionStatus::NotStarted
+        );
+        add("stage:estimate", "succeeded");
+        add("diagnostic:output", "failed");
+        assert_eq!(
+            db.get_project(id).unwrap().production,
+            ProductionStatus::NotStarted,
+            "estimate and diagnostics do not count"
+        );
+        add("stage:voice", "succeeded");
+        assert_eq!(
+            db.get_project(id).unwrap().production,
+            ProductionStatus::InProgress
+        );
+        add("stage:check", "findings");
+        assert_eq!(
+            db.list_projects().unwrap()[0].production,
+            ProductionStatus::ReviewRequired
+        );
+        add("stage:voice", "cancelled");
+        assert_eq!(
+            db.get_project(id).unwrap().production,
+            ProductionStatus::Cancelled
+        );
+        add("stage:voice", "running");
+        assert_eq!(
+            db.get_project(id).unwrap().production,
+            ProductionStatus::Running
+        );
+        assert_eq!(
+            production_from_run(Some("unverified")),
+            ProductionStatus::Failed
+        );
     }
 
     #[test]

@@ -4,7 +4,20 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.6.0 (not a published release)._
+_Local build 0.7.0 (not a published release)._
+
+### Added (0.7.0)
+- **Voice runs from Studio** with live progress, a per-scene check of the narration files, and the option to make every scene again (asks first).
+- **Recorded spend** on each project page, read from Explainroo's history (never estimated).
+- **Production status is real**: In progress, Running, Failed, Cancelled or Review required, from Studio's stage runs; the dashboard counts projects per status.
+
+### Changed (0.7.0)
+- The run console colours lines by meaning: Explainroo's normal progress (written to stderr) no longer looks like a warning.
+
+### Fixed
+- CI on macOS (test helper shared one condition variable between two locks) and Windows (lint); all platforms green.
+
+_Local build 0.6.0:_
 
 ### Added (0.6.0)
 - **New project**: create a project with Explainroo in a new folder (title, location, folder name, language, free voice, theme, size, all offered by your installed Explainroo), then Studio registers and opens it. Existing folders are refused, so nothing is overwritten.

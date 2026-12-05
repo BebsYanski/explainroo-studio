@@ -1,6 +1,6 @@
 # Explainroo Studio: Implementation Progress (restore point)
 
-Last updated: 2026-12-05, M4.5 create project via init. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
+Last updated: 2026-12-05, M5.1 Voice, spend, production status. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
 
 ## Working agreement (since 2026-12-03)
 - Claude Code is the primary implementation agent (CLAUDE.md section 1): it edits, builds, tests, packages and commits directly, and reports real results only. The owner reviews builds and makes product, security, cost and irreversible decisions.
@@ -22,7 +22,8 @@ Last updated: 2026-12-05, M4.5 create project via init. Governing brief: `CLAUDE
 | M4.3 stages, verification, cost gate | Done | see below |
 | M4.4 console polish (save log, findings view) | Done (0.5.1) | save log, verification panel |
 | M4.5 create project via init | Done (0.6.0) | see below |
-| M5.1 Voice (+ spend from history) on a throwaway project | Next | roadmap |
+| M5.1 Voice (+ spend from history) on a throwaway project | Done (0.7.0) | see below |
+| M5.2 Check (findings review) | Next | roadmap |
 
 ## Takeover audit (2026-12-03)
 **Implemented and working:** Tauri 2 + React 19 + TS + Vite 8 + Tailwind 4; Rust-owned SQLite (rusqlite, WAL, `user_version` migrations, schema v2); settings allowlist; read-only scanner (no symlinks, depth 8, caps, skip lists); import with canonical paths and `ON CONFLICT DO NOTHING`; detail page; display-name rename, archive flag, note; `missing` flag; native folder pickers in Rust (UI never supplies paths to register).
@@ -92,8 +93,14 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
 - Real check: real init through the release app created `studio-proof-video` (title, midnight theme), registered it, and a real Estimate on it gave about 0:15; Explainroo repo unchanged.
 - Tests: Rust 106 (catalog parsing, folder-name rules, existing-target refusal, choice validation, single-token args, init verification with a stand-in incl. failure and partial output). Frontend 83 in 17 files. E2E 16/16 (create + refuse the same folder again).
 
+## M5.1 Voice, spend, production status (2026-12-05)
+- Voice runnable (live output, per-scene verification, `--force` option with confirmation), spend line from `history --json`, production status derived from stage runs, dashboard production counts, console colours by content.
+- Real checks on a scratch project made with init: Voice 43 s, verified; cancelled `--force` run left no process; Explainroo repo unchanged.
+- CI: green on Linux, macOS and Windows since 3562930 (checked with gh; earlier failures were a shared Condvar in a test helper and two platform-only lint issues).
+- Tests: Rust 108, frontend 88, E2E 17/17.
+
 ## Next step
-M5.1: run Voice from Studio (live text-mode output, verification of every scene's narration, spend from `history --json`) on a project created with init, never an episode.
+M5.2: run Check from Studio (JSON mode; findings view with review decision, execution errors kept separate), then M5.3 sheet and stills.
 
 ## History (pre-takeover verification notes)
 

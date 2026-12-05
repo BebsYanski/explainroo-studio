@@ -1,11 +1,12 @@
 //! Production stages: definitions with each stage's latest run, preflight, acknowledging an
-//! untested Explainroo version, and starting a stage. In M4.3 only `estimate` (free, writes
-//! nothing) may run; the other stages show their readiness until the production milestones.
+//! untested Explainroo version, starting a stage, and spend from Explainroo's history. Estimate and
+//! Voice may run; the other stages show their readiness until their production milestones.
 
 use crate::db::{AppError, Db};
 use crate::services::environment::{self, EnvironmentCache, EnvironmentReport, ExplainrooState};
 use crate::services::projects::detail;
 use crate::services::runner::{CommandSpec, RunExtras, RunRecord, Runner};
+use crate::services::stages::history::{self as explainroo_history, Spend};
 use crate::services::stages::preflight::{self, ACK_VERSION_KEY, PreflightReport};
 use crate::services::stages::{self, Stage, procscan, verify};
 use serde::Serialize;
@@ -14,7 +15,7 @@ use std::sync::Arc;
 use tauri::State;
 
 /// Stages that may be started from Studio in this version.
-pub const RUNNABLE_STAGES: &[&str] = &["estimate"];
+pub const RUNNABLE_STAGES: &[&str] = &["estimate", "voice"];
 pub const STAGE_PREFIX: &str = "stage:";
 
 #[derive(Serialize)]
@@ -287,4 +288,42 @@ pub async fn start_stage(
         spec,
         extras,
     )
+}
+
+/// Spend recorded in the project's Explainroo history (read-only `history --json`).
+#[tauri::command]
+pub async fn get_project_spend(
+    db: State<'_, Db>,
+    cache: State<'_, EnvironmentCache>,
+    project_id: i64,
+) -> Result<Spend, AppError> {
+    let project = db.get_project(project_id)?;
+    let env = env_report(&db, &cache).await?;
+    let root = match (&env.explainroo.status.state, &env.explainroo.status.path) {
+        (ExplainrooState::Found, Some(p)) => PathBuf::from(p),
+        _ => {
+            return Err(AppError::Invalid(
+                "Set the Explainroo folder in Diagnostics first.".into(),
+            ));
+        }
+    };
+    let node = env
+        .tools
+        .iter()
+        .find(|t| t.id == "node" && t.state == crate::services::environment::ToolState::Ready)
+        .and_then(|t| t.path.clone())
+        .ok_or_else(|| AppError::Invalid("No suitable Node.js was found.".into()))?;
+    let dir = PathBuf::from(project.path);
+    tauri::async_runtime::spawn_blocking(move || {
+        let v = explainroo_history::run(
+            Path::new(&node),
+            &root.join("bin/explainroo.js"),
+            &dir,
+            environment::child_path(Path::new(&node)),
+        )?;
+        explainroo_history::parse_spend(&v)
+    })
+    .await
+    .map_err(|e| AppError::Invalid(format!("history failed: {e}")))?
+    .map_err(AppError::Invalid)
 }

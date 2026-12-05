@@ -12,7 +12,7 @@ const base = (over: Partial<Dashboard> = {}): Dashboard => ({
   scanRootCount: 0,
   explainroo: { path: null, state: "notConfigured", version: null, detail: null, nodeRequirement: null },
   dependencies: [],
-  production: { tracked: false, runsRecorded: 0 },
+  production: { tracked: false, runsRecorded: 0, byStatus: {} },
   ...over,
 });
 
@@ -95,5 +95,22 @@ describe("Dashboard", () => {
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("No projects registered yet")).toBeInTheDocument();
+  });
+
+  it("shows production statuses once Studio has recorded stage runs", async () => {
+    mockInvoke({
+      get_dashboard: () =>
+        base({
+          counts: { total: 3, active: 3, archived: 0, missing: 0, templates: 0 },
+          recentlyAdded: [makeProject()],
+          production: { tracked: true, runsRecorded: 4, byStatus: { inProgress: 1, failed: 1, notStarted: 1 } },
+        }),
+    });
+    renderWithApp(<DashboardPage />);
+    const list = await screen.findByRole("list", { name: "Production statuses" });
+    expect(list).toHaveTextContent("Failed1");
+    expect(list).toHaveTextContent("In progress1");
+    expect(list).toHaveTextContent("Not started1");
+    expect(screen.getByText(/From 4 stage runs in Studio/)).toBeInTheDocument();
   });
 });

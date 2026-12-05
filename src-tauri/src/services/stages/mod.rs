@@ -3,6 +3,7 @@
 //! a command, and the only placeholder is `{project}`.
 
 pub mod cost;
+pub mod history;
 pub mod preflight;
 pub mod procscan;
 pub mod verify;

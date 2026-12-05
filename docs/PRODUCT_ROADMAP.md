@@ -31,7 +31,7 @@ Legend: **Done** · **Next** · Planned · Proposed (needs owner decision) · Id
 | M4.5 | **Done (0.6.0).** Create project via `explainroo init` (new folders only). | **Done** |
 
 ## Phase C: Production workspace (throwaway test project first, never an episode)
-M5.1 Estimate + Voice · M5.2 Check (classify findings vs errors from `check --json`) · M5.3 Sheet + Stills · M5.4 Render + Verify (spikes S3 orphan cleanup, S4 WebKitGTK playback) · M5.5 Automatic mode (section 4.10). Production status on dashboard and cards becomes real here, reconciled with `history --json` so manual renders count.
+**M5.1 Estimate + Voice (done, 0.7.0)** · M5.2 Check (classify findings vs errors from `check --json`) · M5.3 Sheet + Stills · M5.4 Render + Verify (spikes S3 orphan cleanup, S4 WebKitGTK playback) · M5.5 Automatic mode (section 4.10). Production status on dashboard and cards becomes real here, reconciled with `history --json` so manual renders count.
 
 ## Phase D: Files and assets
 File browser + editor with backup-before-save, external-modification detection, atomic write, JSON validation; Monaco lazy-loaded. Asset grid with previews, ffprobe metadata, missing-asset hints. Duplicate project (ARCHITECTURE section 5).
@@ -60,7 +60,7 @@ Linux `.deb` + AppImage (built locally now), Windows NSIS/MSI and macOS DMG via 
 | Item | User problem | Benefit | Complexity | Risks | Priority |
 |---|---|---|---|---|---|
 | **E2E UI tests** with `tauri-driver` + `webkitgtk-webdriver` | UI regressions only caught by hand | Real click-through tests; enables safe CSP tightening | Medium | Owner installs the driver package | High, **Done: 12 scenarios, passing** |
-| **Spend panel** from `history --json` (`spend.usd`, unknown prices) | Paid voice cost is invisible until after a run | Transparent costs on dashboard and before runs, no invented prices | Low | Needs history --json runs (M5) | High, moved to M5.1 |
+| **Spend panel** from `history --json` (`spend.usd`, unknown prices) | Paid voice cost is invisible until after a run | Transparent costs, no invented prices | Low | None | **Done (M5.1)** as a spend line on the project page; dashboard total later |
 | **Scan-root watcher** (notify new projects) | Owner creates projects in the terminal | New projects appear as candidates without a manual rescan | Medium | File watcher limits on large trees | Medium, Idea |
 | **"Open in VS Code"** with detected `code` binary | Context switch to editor | One click from project | Low | Snap env leakage (see dev.sh) | **Done (M4.2)** |
 | **Per-project activity timeline** (runs, renames, archive) | "What happened to this project?" | Audit trail | Low | DB growth (small) | Medium, Idea |
