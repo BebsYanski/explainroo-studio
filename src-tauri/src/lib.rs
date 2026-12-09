@@ -24,6 +24,7 @@ pub fn run() {
             app.manage(database);
             app.manage(runner);
             app.manage(services::environment::EnvironmentCache::default());
+            app.manage(services::media_server::MediaServer::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -66,6 +67,8 @@ pub fn run() {
             commands::stages::list_stage_images,
             commands::stages::read_output_image,
             commands::stages::open_output_image,
+            commands::stages::video_preview,
+            commands::stages::open_video,
             commands::create::get_create_catalog,
             commands::create::pick_location,
             commands::create::create_project

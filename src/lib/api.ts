@@ -417,3 +417,23 @@ export interface OutputImage {
 export const listStageImages = (projectId: number, stage: string) => invoke<OutputImage[]>("list_stage_images", { projectId, stage });
 export const readOutputImage = (projectId: number, relPath: string) => invoke<string>("read_output_image", { projectId, relPath });
 export const openOutputImage = (projectId: number, relPath: string) => invoke<void>("open_output_image", { projectId, relPath });
+
+// ---- M5.4: rendered video ----
+export interface MediaInfo {
+  durationSeconds: number;
+  width: number | null;
+  height: number | null;
+  videoCodec: string | null;
+  audioCodec: string | null;
+}
+export interface VideoPreview {
+  path: string;
+  /** Loopback URL served by Studio's media server for this file only. */
+  url: string;
+  relPath: string;
+  sizeBytes: number;
+  media: MediaInfo | null;
+  mediaError: string | null;
+}
+export const videoPreview = (projectId: number, draft: boolean) => invoke<VideoPreview | null>("video_preview", { projectId, draft });
+export const openVideo = (projectId: number, draft: boolean) => invoke<void>("open_video", { projectId, draft });

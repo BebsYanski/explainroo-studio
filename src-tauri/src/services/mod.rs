@@ -4,6 +4,7 @@ pub mod create;
 pub mod dashboard;
 pub mod environment;
 pub mod media;
+pub mod media_server;
 pub mod outputs;
 pub mod projects;
 pub mod runner;

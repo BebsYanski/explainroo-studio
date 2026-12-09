@@ -70,9 +70,38 @@ pub fn stage_images(project: &Path, stage: &str, scene_ids: &[String]) -> Vec<Ou
     }
 }
 
-/// Resolves `rel` to a regular PNG/JPEG file inside `<project>/out`. Refuses traversal, symlinks,
-/// other types and oversized files.
+/// Resolves `rel` to a regular PNG/JPEG image inside the project's `out/` folder, at most 25 MB.
 pub fn resolve_output(project: &Path, rel: &str) -> Result<PathBuf, AppError> {
+    let ext = Path::new(rel)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    if !matches!(ext.as_deref(), Some("png" | "jpg" | "jpeg")) {
+        return Err(AppError::Invalid(format!(
+            "{rel}: only PNG and JPEG images can be previewed"
+        )));
+    }
+    let path = resolve_in_out(project, rel)?;
+    if std::fs::metadata(&path)?.len() > MAX_IMAGE_BYTES {
+        return Err(AppError::Invalid(format!("{rel}: larger than 25 MB")));
+    }
+    Ok(path)
+}
+
+/// Resolves the rendered video (`out/video.mp4` or `out/draft.mp4` only) with the same folder
+/// rules as images; no size limit.
+pub fn resolve_video(project: &Path, rel: &str) -> Result<PathBuf, AppError> {
+    if rel != "out/video.mp4" && rel != "out/draft.mp4" {
+        return Err(AppError::Invalid(format!(
+            "{rel}: only out/video.mp4 or out/draft.mp4 can be played"
+        )));
+    }
+    resolve_in_out(project, rel)
+}
+
+/// A regular file inside the project's real `out/` folder: no absolute paths, no `..`, no
+/// symlinked file, and `out/` itself must not be a link.
+fn resolve_in_out(project: &Path, rel: &str) -> Result<PathBuf, AppError> {
     let bad = |m: &str| AppError::Invalid(format!("{rel}: {m}"));
     let rel_path = Path::new(rel);
     if rel_path.is_absolute()
@@ -82,14 +111,6 @@ pub fn resolve_output(project: &Path, rel: &str) -> Result<PathBuf, AppError> {
     {
         return Err(bad("not a path inside the project"));
     }
-    let ext = rel_path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase);
-    if !matches!(ext.as_deref(), Some("png" | "jpg" | "jpeg")) {
-        return Err(bad("only PNG and JPEG images can be previewed"));
-    }
-    // `out` must be a real folder of the project, not a link to somewhere else.
     match std::fs::symlink_metadata(project.join("out")) {
         Ok(m) if m.is_dir() => {}
         Ok(_) => {
@@ -109,9 +130,6 @@ pub fn resolve_output(project: &Path, rel: &str) -> Result<PathBuf, AppError> {
     let canon = dunce::canonicalize(&full).map_err(|_| bad("file not found"))?;
     if !canon.starts_with(&out) {
         return Err(bad("outside the project's out folder"));
-    }
-    if meta.len() > MAX_IMAGE_BYTES {
-        return Err(bad("larger than 25 MB"));
     }
     Ok(canon)
 }
@@ -138,6 +156,23 @@ pub fn data_url(path: &Path) -> Result<String, AppError> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn only_the_rendered_video_can_be_played() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("proj");
+        fs::create_dir_all(p.join("out")).unwrap();
+        fs::write(p.join("out/video.mp4"), "mp4").unwrap();
+        fs::write(p.join("out/other.mp4"), "mp4").unwrap();
+        assert!(resolve_video(&p, "out/video.mp4").is_ok());
+        assert!(resolve_video(&p, "out/draft.mp4").is_err(), "missing");
+        assert!(resolve_video(&p, "out/other.mp4").is_err());
+        assert!(resolve_video(&p, "../proj/out/video.mp4").is_err());
+        assert!(
+            resolve_output(&p, "out/video.mp4").is_err(),
+            "videos are not images"
+        );
+    }
 
     #[test]
     fn still_names_match_explainroo() {

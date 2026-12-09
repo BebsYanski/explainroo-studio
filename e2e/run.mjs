@@ -62,7 +62,14 @@ writeFileSync(
     "if (a[0] === 'themes') { console.log(JSON.stringify({ themes: { paper: 'hand-drawn', midnight: 'dark' } })); process.exit(0); }",
     "if (a[0] === 'formats') { console.log(JSON.stringify({ formats: [{ name: 'youtube', width: 1920, height: 1080, use: 'wide' }] })); process.exit(0); }",
     "if (a[0] === 'voices') { console.log(JSON.stringify({ voices: { af_heart: 'American English, female (default)' }, languages: { af_heart: 'en' } })); process.exit(0); }",
-    "if (a[0] === 'history') { console.log(JSON.stringify({ open: [], spend: { usd: 0, attempts: 0, unknown_price: 0, may_have_cost_usd: 0, characters: {} }, versions: [], jobs: [] })); process.exit(0); }",
+    "if (a[0] === 'history') {",
+    "  const v = a[1] + '/out/video.mp4'; const versions = [];",
+    "  if (fs.existsSync(v)) { const sha256 = require('node:crypto').createHash('sha256').update(fs.readFileSync(v)).digest('hex');",
+    "    const line = { file: 'out/video.mp4', full: true, sha256 }; if (fs.existsSync(a[1] + '/out/.verified-' + sha256)) line.verify = { ok: true, warnings: [] }; versions.push(line); }",
+    "  console.log(JSON.stringify({ open: [], spend: { usd: 0, attempts: 0, unknown_price: 0, may_have_cost_usd: 0, characters: {} }, versions, jobs: [] })); process.exit(0);",
+    "}",
+    "if (a[0] === 'render') { fs.mkdirSync(a[1] + '/out', { recursive: true }); console.error('render: drawing 30 frames'); fs.copyFileSync(process.env.STUDIO_E2E_MP4, a[1] + '/out/video.mp4'); console.log('out/video.mp4'); process.exit(0); }",
+    "if (a[0] === 'verify') { const sha256 = require('node:crypto').createHash('sha256').update(fs.readFileSync(a[1] + '/out/video.mp4')).digest('hex'); fs.writeFileSync(a[1] + '/out/.verified-' + sha256, ''); console.log('verify: passed'); process.exit(0); }",
     "if (a[0] === 'voice' && !a.includes('--estimate')) {",
     "  const dir = a[1]; const ids = [...fs.readFileSync(dir + '/script.md', 'utf8').matchAll(/^##\\s+(\\S+)/gm)].map((m) => m[1]);",
     "  fs.mkdirSync(dir + '/build/voice', { recursive: true });",
@@ -99,6 +106,13 @@ writeFileSync(
 );
 writeFileSync(join(fakeExplainroo, "package.json"), JSON.stringify({ name: "explainroo", version: "9.9.9-e2e" }));
 
+// A real 1-second H.264/AAC MP4 for the fake render (needs ffmpeg, which Studio requires anyway).
+const fixtureMp4 = join(tmp, "fixture.mp4");
+{
+  const { execFileSync } = await import("node:child_process");
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=navy:s=64x48:d=1", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", fixtureMp4]);
+}
+
 const videos = join(tmp, "videos");
 for (const [name, title] of [["alpha", "Alpha video"], ["beta", "Beta video"]]) {
   mkdirSync(join(videos, name), { recursive: true });
@@ -107,7 +121,7 @@ for (const [name, title] of [["alpha", "Alpha video"], ["beta", "Beta video"]]) 
 }
 
 // A snap-launched terminal leaks GTK variables that crash WebKitGTK (see scripts/dev.sh).
-const env = { ...process.env, ...xdg };
+const env = { ...process.env, ...xdg, STUDIO_E2E_MP4: fixtureMp4 };
 for (const k of Object.keys(env)) {
   if (/^(SNAP|GTK_|GIO_|GDK_PIXBUF|GSETTINGS_SCHEMA_DIR$|LOCPATH$)/.test(k)) delete env[k];
 }
@@ -483,6 +497,30 @@ try {
     await s2.click(`//button[@aria-label='Show end']`);
     await s2.waitFor(async () => /out\/stills\/end@end\.png/.test(await bodyText(s2)), "full view");
     await s2.click(`//div[@role='dialog']//button[normalize-space()='Close' and not(@aria-label)]`);
+  });
+
+  await test("render and verify: hash-verified against history, Completed status, and the embedded player plays it", async () => {
+    await s2.route("#/projects/1");
+    await s2.waitText("h1", /^alpha$/);
+    await s2.waitFor(async () => /No paid speech|Recorded spend:/.test(await bodyText(s2)), "page loaded");
+    for (const [stage, button, result] of [["Render", "Run Render", /Video rendered and verified: out\/video\.mp4/], ["Verify", "Run Verify", /Video verified\./]]) {
+      await s2.click(`//li[@aria-label='${stage}']//button[normalize-space()='Prepare']`);
+      await s2.click(`//div[@aria-label='${stage} readiness']//label[contains(., 'needs review')]/input`);
+      await s2.click(byText("button", button));
+      await s2.waitFor(async () => result.test(await s2.text(`li[aria-label='${stage}']`)), `${stage} verified`, 20000);
+      await s2.click(`//li[@aria-label='${stage}']//button[normalize-space()='Prepare']`); // close
+      if (stage === "Render") {
+        if (!/history\s*recorded as a full render with this file's hash/.test(await bodyText(s2))) throw new Error("history check not shown");
+      }
+    }
+    await s2.click(`//li[@aria-label='Render']//button[normalize-space()='Video']`);
+    await s2.waitFor(async () => (await s2.js("const v = document.querySelector('[aria-label=\"Rendered video\"] video'); return v ? v.readyState : -1;")) >= 1, "player loaded metadata", 15000);
+    const w = await s2.js("return document.querySelector('[aria-label=\"Rendered video\"] video').videoWidth;");
+    if (w !== 64) throw new Error("unexpected video width " + w);
+    const src = await s2.js("return document.querySelector('[aria-label=\"Rendered video\"] video').src;");
+    if (!/^http:\/\/127\.0\.0\.1:\d+\/media\/[0-9a-f]{32}$/.test(src)) throw new Error("player source is not the loopback media URL: " + src);
+    await s2.route("#/projects");
+    await s2.waitFor(async () => /Production: Completed/.test(await s2.text("a[aria-label=alpha]")), "Completed status");
   });
 
   await test("new project: created with explainroo init in a new folder, registered and opened", async () => {

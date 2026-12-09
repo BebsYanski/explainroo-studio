@@ -35,13 +35,10 @@ pub struct Project {
 }
 
 /// Production status, kept separate from the lifecycle (active/archived), derived from Studio's
-/// stage runs (ARCHITECTURE 5). `Completed` needs a verified final render (M5.4).
+/// stage runs (ARCHITECTURE 5). `Completed`: the latest run succeeded and a successful Verify came
+/// after the latest successful final (non-draft) render.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    dead_code,
-    reason = "the full status set is the UI contract; runs produce them from M5"
-)]
 pub enum ProductionStatus {
     NotStarted,
     InProgress,
@@ -266,10 +263,28 @@ impl Db {
             let latest: std::collections::HashMap<i64, String> = runs
                 .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
                 .collect::<Result<_, _>>()?;
-            (projects, latest)
+            // Projects whose newest successful Verify is newer than their newest successful final render.
+            let mut done = conn.prepare(
+                "SELECT r.project_id FROM runs r
+                 WHERE r.stage = 'stage:render' AND r.status = 'succeeded' AND r.argv_json NOT LIKE '%\"--draft\"%'
+                   AND r.started_at = (SELECT max(started_at) FROM runs x WHERE x.project_id = r.project_id
+                       AND x.stage = 'stage:render' AND x.status = 'succeeded' AND x.argv_json NOT LIKE '%\"--draft\"%')
+                   AND EXISTS (SELECT 1 FROM runs v WHERE v.project_id = r.project_id AND v.stage = 'stage:verify'
+                       AND v.status = 'succeeded' AND v.started_at > r.started_at)",
+            )?;
+            let verified: std::collections::HashSet<i64> = done
+                .query_map([], |r| r.get::<_, i64>(0))?
+                .collect::<Result<_, _>>()?;
+            (projects, (latest, verified))
         };
+        let (latest, verified) = latest;
         for p in &mut projects {
-            p.production = production_from_run(latest.get(&p.id).map(String::as_str));
+            let status = latest.get(&p.id).map(String::as_str);
+            p.production = if status == Some("succeeded") && verified.contains(&p.id) {
+                ProductionStatus::Completed
+            } else {
+                production_from_run(status)
+            };
         }
         let changed: Vec<(i64, bool)> = projects
             .iter_mut()
@@ -611,6 +626,55 @@ mod tests {
         assert_eq!(
             db.get_project(id).unwrap().production,
             ProductionStatus::Running
+        );
+        db.lock()
+            .unwrap()
+            .execute(
+                "UPDATE runs SET status = 'succeeded' WHERE status = 'running'",
+                [],
+            )
+            .unwrap();
+        add("stage:render", "succeeded");
+        assert_eq!(
+            db.get_project(id).unwrap().production,
+            ProductionStatus::InProgress,
+            "rendered, not verified"
+        );
+        add("stage:verify", "succeeded");
+        assert_eq!(
+            db.get_project(id).unwrap().production,
+            ProductionStatus::Completed
+        );
+        // A newer final render needs a new Verify.
+        add("stage:render", "succeeded");
+        assert_eq!(
+            db.get_project(id).unwrap().production,
+            ProductionStatus::InProgress,
+            "re-rendered after verify"
+        );
+        add("stage:verify", "succeeded");
+        assert_eq!(
+            db.get_project(id).unwrap().production,
+            ProductionStatus::Completed
+        );
+        db.lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO runs (project_id, mode, stage, argv_json, status, started_at)
+                 VALUES (?1, 'guided', 'stage:render', '[\"node\",\"render\",\"--draft\"]', 'succeeded', strftime('%Y-%m-%d %H:%M:%f', 'now'))",
+                params![id],
+            )
+            .unwrap();
+        assert_eq!(
+            db.get_project(id).unwrap().production,
+            ProductionStatus::Completed,
+            "a draft does not replace the verified final"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        add("stage:verify", "failed");
+        assert_eq!(
+            db.get_project(id).unwrap().production,
+            ProductionStatus::Failed
         );
         assert_eq!(
             production_from_run(Some("unverified")),

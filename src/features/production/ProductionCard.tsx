@@ -12,6 +12,7 @@ import {
   startStage,
   type PreflightItem,
   type PreflightReport,
+  type RunRecord,
   type Spend,
   type StageRow,
   type StagesView,
@@ -20,6 +21,7 @@ import { relativeTime } from "../../lib/format";
 import { cn } from "../../lib/cn";
 import { RunConsole } from "../runs/RunConsole";
 import { OutputGallery } from "./OutputGallery";
+import { VideoPanel } from "./VideoPanel";
 import { RunStatusDot } from "../runs/labels";
 
 /**
@@ -54,7 +56,7 @@ export function ProductionCard({ projectId }: { projectId: number }) {
       <CardHeader
         title="Production stages"
         icon={<Clapperboard size={16} />}
-        description="Explainroo's stages for this project, in order. Studio checks readiness before a run and verifies every result. Estimate, Voice, Check, Contact sheet and Stills can run in this version; Render and Verify show their readiness."
+        description="Explainroo's stages for this project, in order. Studio checks readiness before a run and verifies every result. Every stage can run from here, after its readiness check."
       />
       <SpendLine projectId={projectId} refreshKey={view?.stages.map((s) => s.latestRun?.id ?? 0).join(",") ?? ""} />
       {error && <ErrorState className="m-4" title="Could not load the stages" message={error} onRetry={reload} />}
@@ -73,6 +75,7 @@ export function ProductionCard({ projectId }: { projectId: number }) {
                 reload();
               }}
               onView={(runId) => setLiveRun(runId)}
+              latestVerify={view.stages.find((x) => x.id === "verify")?.latestRun ?? null}
               viewing={liveRun != null && liveRun === s.latestRun?.id}
             />
           ))}
@@ -95,6 +98,7 @@ function StageItem({
   onStarted,
   onView,
   viewing,
+  latestVerify,
 }: {
   projectId: number;
   stage: StageRow;
@@ -103,10 +107,13 @@ function StageItem({
   onStarted: (runId: number) => void;
   onView: (runId: number) => void;
   viewing: boolean;
+  latestVerify: RunRecord | null;
 }) {
   const run = s.latestRun;
   const hasImages = s.id === "sheet" || s.id === "still";
   const [showImages, setShowImages] = useState(false);
+  const hasVideo = s.id === "render";
+  const [showVideo, setShowVideo] = useState(false);
   return (
     <li aria-label={s.label}>
       <div className="flex flex-wrap items-start gap-3 px-4 py-3">
@@ -136,6 +143,11 @@ function StageItem({
             <p className="mt-1 text-xs text-subtle">Not run from Studio yet.</p>
           )}
         </div>
+        {hasVideo && (
+          <Button size="sm" variant="ghost" aria-expanded={showVideo} onClick={() => setShowVideo((v) => !v)}>
+            {showVideo ? "Hide video" : "Video"}
+          </Button>
+        )}
         {hasImages && (
           <Button size="sm" variant="ghost" aria-expanded={showImages} onClick={() => setShowImages((v) => !v)}>
             {showImages ? "Hide images" : "Images"}
@@ -156,6 +168,11 @@ function StageItem({
           {s.runnable ? "Prepare" : "Check readiness"}
         </Button>
       </div>
+      {hasVideo && showVideo && (
+        <div className="mx-4 mb-4">
+          <VideoPanel projectId={projectId} latestVerify={latestVerify} refreshKey={`${run?.id ?? 0}-${run?.status ?? ""}-${latestVerify?.id ?? 0}`} />
+        </div>
+      )}
       {hasImages && showImages && (
         <div className="mx-4 mb-4">
           <OutputGallery projectId={projectId} stage={s.id as "sheet" | "still"} refreshKey={`${run?.id ?? 0}-${run?.status ?? ""}`} />

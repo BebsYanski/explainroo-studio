@@ -427,7 +427,7 @@ fn verify_render(ctx: &Context<'_>) -> Verification {
     if !nonempty(&file) {
         return finish(checks, "", vec![], Value::Null);
     }
-    let mut facts = Value::Null;
+    let mut facts = serde_json::json!({ "file": rel, "draft": ctx.draft });
     match ctx.ffprobe {
         Some(fp) => match media::ffprobe(fp, &file) {
             Ok(m) => {
@@ -442,13 +442,14 @@ fn verify_render(ctx: &Context<'_>) -> Verification {
                         m.height.unwrap_or(0)
                     ),
                 ));
-                facts = serde_json::to_value(&m).unwrap_or(Value::Null);
+                facts["media"] = serde_json::to_value(&m).unwrap_or(Value::Null);
             }
             Err(e) => checks.push(check("media", false, e)),
         },
         None => checks.push(check("media", false, "ffprobe is not available")),
     }
     let hash = media::sha256_file(&file).ok();
+    facts["sha256"] = serde_json::json!(hash);
     let is_fresh = fresh(&file, ctx.started);
     if ctx.draft {
         // Drafts are not recorded as full versions; a fresh, readable file is enough.

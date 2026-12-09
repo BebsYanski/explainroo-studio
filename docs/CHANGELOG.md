@@ -4,7 +4,17 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.9.0 (not a published release)._
+_Local build 0.10.0 (not a published release)._
+
+### Added (0.10.0)
+- **Render and Verify run from Studio.** A final render counts only when Explainroo's own history has it with the same file hash; Verify must pass for that exact file.
+- **Completed** status: shown once the latest final render has been verified.
+- **Video** panel on the Render stage: embedded player (final or draft), duration, resolution, codecs, size, and the Verify result; "Open in video player".
+
+### Security (0.10.0)
+- The embedded player is fed by a small media server inside Studio that listens only on 127.0.0.1, serves only the validated video files under a random token, and refuses other hosts, paths and methods. (WebKitGTK cannot play videos from the app's own URL schemes.)
+
+_Local build 0.9.0:_
 
 ### Added (0.9.0)
 - **Contact sheet and Stills run from Studio**, verified (one still per scene), with an **Images** gallery on each stage: thumbnails, a full-size view and "Open in image viewer".

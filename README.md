@@ -2,7 +2,7 @@
 
 A local-first desktop workspace for producing educational videos with [Explainroo](../explainroo). Studio registers your existing Explainroo projects where they are (nothing is copied or moved), shows their state, and, as development continues, runs and monitors production stages safely.
 
-> **Status: early development (pre-release).** Project registration and management work today, the process runner is in place, and Every stage up to Stills runs end to end with verification. Render and Verify come next. See [docs/PRODUCT_ROADMAP.md](docs/PRODUCT_ROADMAP.md).
+> **Status: early development (pre-release).** Project registration and management work today, the process runner is in place, and Every Explainroo stage runs end to end with verification, up to a verified final render. Automatic mode comes next. See [docs/PRODUCT_ROADMAP.md](docs/PRODUCT_ROADMAP.md).
 
 ## What works now
 - Dashboard with your real project counts, recently opened projects, Explainroo and dependency status.
@@ -10,7 +10,7 @@ A local-first desktop workspace for producing educational videos with [Explainro
 - Add scan folders and find projects (folders containing `video.json`). Scanning is read-only and never follows symbolic links.
 - Create a new project with Explainroo (new folders only), import found projects, or add a single project folder. Duplicates are prevented by canonical path.
 - Project list with archived/missing/template flags; detail page with a `video.json` summary, paid-voice hint, on-disk check, display-name rename (the folder is never renamed), archive, Studio-only note, open folder.
-- Production stages on each project page with readiness checks; **Estimate**, **Voice**, **Check**, **Contact sheet** and **Stills** run with verified results (Check findings mean Review required), with image previews; spend is read from Explainroo's history. Paid voices are blocked by default.
+- Production stages on each project page with readiness checks; **Every stage** (Estimate, Voice, Check, Contact sheet, Stills, Render, Verify) runs with verified results; image previews and an embedded video player; a project is **Completed** once its final render is verified; spend is read from Explainroo's history. Paid voices are blocked by default.
 - Runner diagnostics on each project page: harmless built-in tasks with live output, Cancel and run history (Explainroo stages are not run yet).
 - Dark (default), light or system theme; collapsible sidebar; keyboard shortcuts (Ctrl+B, Ctrl+K, Ctrl+,). Settings stored in a local SQLite database.
 
@@ -18,8 +18,8 @@ Studio never writes into your project folders in this version. Before upgrading 
 
 ## Install (Linux, local build)
 Build output is in `src-tauri/target/release/bundle/`:
-- **Debian/Ubuntu:** `sudo apt install ./src-tauri/target/release/bundle/deb/Explainroo\ Studio_0.9.0_amd64.deb`, then start "Explainroo Studio" from the app menu.
-- **AppImage:** `chmod +x Explainroo\ Studio_0.9.0_amd64.AppImage && ./Explainroo\ Studio_0.9.0_amd64.AppImage`
+- **Debian/Ubuntu:** `sudo apt install ./src-tauri/target/release/bundle/deb/Explainroo\ Studio_0.10.0_amd64.deb`, then start "Explainroo Studio" from the app menu.
+- **AppImage:** `chmod +x Explainroo\ Studio_0.10.0_amd64.AppImage && ./Explainroo\ Studio_0.10.0_amd64.AppImage`
   If it reports "Cannot mount AppImage" (no FUSE 2: `sudo apt install libfuse2t64`), run it with `APPIMAGE_EXTRACT_AND_RUN=1` in front.
 
 Uninstall the .deb with `sudo apt remove explainroo-studio`. Your data stays in `~/.local/share/com.yan.explainroostudio/` (`studio.db`) until you delete it.

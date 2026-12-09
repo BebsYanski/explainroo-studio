@@ -15,7 +15,9 @@ use std::sync::Arc;
 use tauri::State;
 
 /// Stages that may be started from Studio in this version.
-pub const RUNNABLE_STAGES: &[&str] = &["estimate", "voice", "check", "sheet", "still"];
+pub const RUNNABLE_STAGES: &[&str] = &[
+    "estimate", "voice", "check", "sheet", "still", "render", "verify",
+];
 pub const STAGE_PREFIX: &str = "stage:";
 
 #[derive(Serialize)]
@@ -267,6 +269,9 @@ pub async fn start_stage(
     let rule = p.stage.verify.clone();
     let project_dir = p.project_dir.clone();
     let draft = options.iter().any(|o| o == "draft");
+    // Render and Verify are judged against Explainroo's own history (read after the run).
+    let needs_history = matches!(rule.as_str(), "render" | "verify");
+    let (history_node, history_entry) = (PathBuf::from(&node), root.join("bin/explainroo.js"));
     let mut notes = Vec::new();
     if p.stage.json {
         notes.push(
@@ -293,6 +298,17 @@ pub async fn start_stage(
         capture_stdout: p.stage.json,
         explainroo_version: p.env.explainroo.status.version.clone(),
         verifier: Some(Box::new(move |info| {
+            let history = needs_history
+                .then(|| {
+                    explainroo_history::run(
+                        &history_node,
+                        &history_entry,
+                        &project_dir,
+                        environment::child_path(&history_node),
+                    )
+                    .ok()
+                })
+                .flatten();
             verify::verify(
                 &rule,
                 &verify::Context {
@@ -302,7 +318,7 @@ pub async fn start_stage(
                     stdout: info.stdout,
                     scene_ids: &scene_ids,
                     ffprobe: ffprobe.as_deref(),
-                    history: None,
+                    history: history.as_ref(),
                     draft,
                 },
             )
@@ -399,4 +415,88 @@ pub async fn open_output_image(
     app.opener()
         .open_path(path.display().to_string(), None::<&str>)
         .map_err(|e| AppError::Invalid(format!("could not open the image: {e}")))
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoPreview {
+    /// Absolute path of the validated file (display only).
+    pub path: String,
+    /// Loopback URL of this file for the embedded player (see services/media_server.rs).
+    pub url: String,
+    pub rel_path: String,
+    pub size_bytes: u64,
+    pub media: Option<crate::services::media::MediaInfo>,
+    pub media_error: Option<String>,
+}
+
+/// Prepares the rendered video (out/video.mp4, or out/draft.mp4) for the embedded player: validates
+/// it and registers exactly this file with the loopback media server. `None` when there is no video.
+#[tauri::command]
+pub async fn video_preview(
+    media: State<'_, crate::services::media_server::MediaServer>,
+    db: State<'_, Db>,
+    cache: State<'_, EnvironmentCache>,
+    project_id: i64,
+    draft: bool,
+) -> Result<Option<VideoPreview>, AppError> {
+    let project = db.get_project(project_id)?;
+    let rel = if draft {
+        "out/draft.mp4"
+    } else {
+        "out/video.mp4"
+    };
+    let dir = PathBuf::from(&project.path);
+    if !dir.join(rel).exists() {
+        return Ok(None);
+    }
+    let path = crate::services::outputs::resolve_video(&dir, rel)?;
+    let size_bytes = std::fs::metadata(&path)?.len();
+    let env = env_report(&db, &cache).await?;
+    let ffprobe = env
+        .tools
+        .iter()
+        .find(|t| t.id == "ffprobe")
+        .and_then(|t| t.path.clone());
+    let probe_path = path.clone();
+    let probed = tauri::async_runtime::spawn_blocking(move || {
+        ffprobe.map(|f| crate::services::media::ffprobe(Path::new(&f), &probe_path))
+    })
+    .await
+    .map_err(|e| AppError::Invalid(format!("probe failed: {e}")))?;
+    let url = media.url_for(&path).map_err(AppError::Invalid)?;
+    let (info, media_error) = match probed {
+        Some(Ok(m)) => (Some(m), None),
+        Some(Err(e)) => (None, Some(e)),
+        None => (None, Some("ffprobe is not available".into())),
+    };
+    Ok(Some(VideoPreview {
+        path: path.display().to_string(),
+        url,
+        rel_path: rel.into(),
+        size_bytes,
+        media: info,
+        media_error,
+    }))
+}
+
+/// Opens the rendered video in the system's video player (same validation as the preview).
+#[tauri::command]
+pub async fn open_video(
+    app: tauri::AppHandle,
+    db: State<'_, Db>,
+    project_id: i64,
+    draft: bool,
+) -> Result<(), AppError> {
+    use tauri_plugin_opener::OpenerExt;
+    let project = db.get_project(project_id)?;
+    let rel = if draft {
+        "out/draft.mp4"
+    } else {
+        "out/video.mp4"
+    };
+    let path = crate::services::outputs::resolve_video(Path::new(&project.path), rel)?;
+    app.opener()
+        .open_path(path.display().to_string(), None::<&str>)
+        .map_err(|e| AppError::Invalid(format!("could not open the video: {e}")))
 }
