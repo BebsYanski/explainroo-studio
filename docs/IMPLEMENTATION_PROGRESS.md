@@ -1,6 +1,6 @@
 # Explainroo Studio: Implementation Progress (restore point)
 
-Last updated: 2026-12-05, M5.2 Check. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
+Last updated: 2026-12-09, M5.3 Contact sheet and Stills. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
 
 ## Working agreement (since 2026-12-03)
 - Claude Code is the primary implementation agent (CLAUDE.md section 1): it edits, builds, tests, packages and commits directly, and reports real results only. The owner reviews builds and makes product, security, cost and irreversible decisions.
@@ -24,7 +24,8 @@ Last updated: 2026-12-05, M5.2 Check. Governing brief: `CLAUDE.md` (repo root). 
 | M4.5 create project via init | Done (0.6.0) | see below |
 | M5.1 Voice (+ spend from history) on a throwaway project | Done (0.7.0) | see below |
 | M5.2 Check (findings review) | Done (0.8.0) | see below |
-| M5.3 Contact sheet and stills | Next | roadmap |
+| M5.3 Contact sheet and stills | Done (0.9.0) | see below |
+| M5.4 Render and Verify (Completed status) | Next | roadmap |
 
 ## Takeover audit (2026-12-03)
 **Implemented and working:** Tauri 2 + React 19 + TS + Vite 8 + Tailwind 4; Rust-owned SQLite (rusqlite, WAL, `user_version` migrations, schema v2); settings allowlist; read-only scanner (no symlinks, depth 8, caps, skip lists); import with canonical paths and `ON CONFLICT DO NOTHING`; detail page; display-name rename, archive flag, note; `missing` flag; native folder pickers in Rust (UI never supplies paths to register).
@@ -105,8 +106,13 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
 - Real outputs captured as fixtures (clean, overflow error, syntax-error crash) and classified correctly. Real Check through the app: overflow copy = Review required with the real finding at main @ 0.25s and the sheet decision prompt; clean copy = "No problems found in 3 scenes".
 - Tests: Rust 110, frontend 89, E2E 18/18.
 
+## M5.3 Contact sheet and Stills (2026-12-09)
+- Both runnable; stills verified per scene; previews via validated data URLs (no new webview permissions); gallery with full-size view and "Open in image viewer".
+- Real checks via the app on an init-made scratch project: Voice, Contact sheet and Stills succeeded; all images rendered. Explainroo repo unchanged.
+- Tests: Rust 114 (incl. still naming, out/-only image resolution, symlink refusals), frontend 92, E2E 19/19.
+
 ## Next step
-M5.3: Contact sheet and Stills from Studio (frame stages: Chrome, output files verified, image previews of the results).
+M5.4: Render (final and draft) and Verify from Studio, with ffprobe + history hash verification, embedded playback check (spike S4) and the Completed production status.
 
 ## History (pre-takeover verification notes)
 

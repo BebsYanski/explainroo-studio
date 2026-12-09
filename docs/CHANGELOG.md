@@ -4,7 +4,15 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.8.0 (not a published release)._
+_Local build 0.9.0 (not a published release)._
+
+### Added (0.9.0)
+- **Contact sheet and Stills run from Studio**, verified (one still per scene), with an **Images** gallery on each stage: thumbnails, a full-size view and "Open in image viewer".
+
+### Security (0.9.0)
+- Image previews read only PNG/JPEG files inside the project's own `out/` folder (no links out of it, size-limited); the window still has no file-system access of its own.
+
+_Local build 0.8.0:_
 
 ### Added (0.8.0)
 - **Check runs from Studio.** Errors it finds put the project in **Review required** and are listed by scene and time; a crash is shown as a failure, not as findings.

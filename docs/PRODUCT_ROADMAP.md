@@ -31,7 +31,7 @@ Legend: **Done** · **Next** · Planned · Proposed (needs owner decision) · Id
 | M4.5 | **Done (0.6.0).** Create project via `explainroo init` (new folders only). | **Done** |
 
 ## Phase C: Production workspace (throwaway test project first, never an episode)
-**M5.1 Estimate + Voice (done, 0.7.0)** · **M5.2 Check (done, 0.8.0)** · M5.3 Sheet + Stills · M5.4 Render + Verify (spikes S3 orphan cleanup, S4 WebKitGTK playback) · M5.5 Automatic mode (section 4.10). Production status on dashboard and cards becomes real here, reconciled with `history --json` so manual renders count.
+**M5.1 Estimate + Voice (done, 0.7.0)** · **M5.2 Check (done, 0.8.0)** · **M5.3 Sheet + Stills (done, 0.9.0)** · M5.4 Render + Verify (spikes S3 orphan cleanup, S4 WebKitGTK playback) · M5.5 Automatic mode (section 4.10). Production status on dashboard and cards becomes real here, reconciled with `history --json` so manual renders count.
 
 ## Phase D: Files and assets
 File browser + editor with backup-before-save, external-modification detection, atomic write, JSON validation; Monaco lazy-loaded. Asset grid with previews, ffprobe metadata, missing-asset hints. Duplicate project (ARCHITECTURE section 5).

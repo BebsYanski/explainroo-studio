@@ -63,6 +63,9 @@ pub fn run() {
             commands::stages::acknowledge_explainroo_version,
             commands::stages::start_stage,
             commands::stages::get_project_spend,
+            commands::stages::list_stage_images,
+            commands::stages::read_output_image,
+            commands::stages::open_output_image,
             commands::create::get_create_catalog,
             commands::create::pick_location,
             commands::create::create_project

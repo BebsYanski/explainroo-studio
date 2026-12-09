@@ -365,24 +365,31 @@ fn verify_sheet(ctx: &Context<'_>) -> Verification {
 }
 
 fn verify_stills(ctx: &Context<'_>) -> Verification {
-    let dir = ctx.project_dir.join("out/stills");
-    let count = std::fs::read_dir(&dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| {
-            e.path().extension().is_some_and(|x| x == "png")
-                && fresh(&e.path(), ctx.started)
-                && nonempty(&e.path())
-        })
-        .count();
-    finish(
-        vec![check(
+    // One still per scene, named like Explainroo names it (out/stills/<scene>@end.png).
+    let mut missing = Vec::new();
+    for id in ctx.scene_ids {
+        let name = crate::services::outputs::still_name(id);
+        let file = ctx.project_dir.join("out/stills").join(&name);
+        if !(nonempty(&file) && fresh(&file, ctx.started)) {
+            missing.push(name);
+        }
+    }
+    let n = ctx.scene_ids.len();
+    let checks = vec![
+        check("scenes", n > 0, format!("{n} scenes in script.md")),
+        check(
             "out/stills",
-            count > 0,
-            format!("{count} new PNG still(s)"),
-        )],
-        &format!("{count} still(s) written to out/stills."),
+            missing.is_empty(),
+            if missing.is_empty() {
+                format!("{n} new still(s), one per scene")
+            } else {
+                format!("not written by this run: {}", missing.join(", "))
+            },
+        ),
+    ];
+    finish(
+        checks,
+        &format!("{n} still(s) written to out/stills."),
         vec![],
         Value::Null,
     )
@@ -778,14 +785,23 @@ mod tests {
             verify("sheet", &ctx(&p, Some(0), "", &[])).status,
             RunStatus::Succeeded
         );
+        let scenes = vec!["intro".to_string(), "end".to_string()];
         assert_eq!(
-            verify("stills", &ctx(&p, Some(0), "", &[])).status,
+            verify("stills", &ctx(&p, Some(0), "", &scenes)).status,
             RunStatus::Unverified
         );
         write(&p, "out/stills/intro@end.png", "png");
-        let v = verify("stills", &ctx(&p, Some(0), "", &[]));
+        let partial = verify("stills", &ctx(&p, Some(0), "", &scenes));
+        assert_eq!(partial.status, RunStatus::Unverified);
+        assert!(
+            partial.summary.contains("end@end.png"),
+            "{}",
+            partial.summary
+        );
+        write(&p, "out/stills/end@end.png", "png");
+        let v = verify("stills", &ctx(&p, Some(0), "", &scenes));
         assert_eq!(v.status, RunStatus::Succeeded);
-        assert!(v.summary.starts_with("1 still"));
+        assert!(v.summary.starts_with("2 still"));
     }
 
     fn history_with(file: &str, sha: &str, full: bool, verify_ok: Option<bool>) -> Value {

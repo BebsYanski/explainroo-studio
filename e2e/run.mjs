@@ -76,6 +76,14 @@ writeFileSync(
     "  if (scenes.includes('OVERFLOW')) { console.log(JSON.stringify({ issues: [{ level: 'error', scene: 'end', t: 0.25, message: 'text runs off the frame' }], duration: 5, scenes: 2 }, null, 2)); process.exit(1); }",
     "  console.log(JSON.stringify({ issues: [], duration: 5, scenes: 2 }, null, 2)); process.exit(0);",
     "}",
+    "const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');",
+    "if (a[0] === 'sheet') { fs.mkdirSync(a[1] + '/out', { recursive: true }); fs.writeFileSync(a[1] + '/out/sheet.jpg', PNG); console.log('out/sheet.jpg (12 frames)'); process.exit(0); }",
+    "if (a[0] === 'still') {",
+    "  const dir = a[1]; const ids = [...fs.readFileSync(dir + '/script.md', 'utf8').matchAll(/^##\\s+(\\S+)/gm)].map((m) => m[1]);",
+    "  fs.mkdirSync(dir + '/out/stills', { recursive: true });",
+    "  ids.forEach((id) => { fs.writeFileSync(dir + '/out/stills/' + id + '@end.png', PNG); console.log(id + '@end  ' + dir + '/out/stills/' + id + '@end.png'); });",
+    "  process.exit(0);",
+    "}",
     "if (a[0] === 'init') {",
     "  const dir = a[1]; const title = (a.find((x) => x.startsWith('--title=')) || '').slice(8);",
     "  fs.mkdirSync(dir + '/assets', { recursive: true });",
@@ -443,10 +451,38 @@ try {
     await s2.waitFor(async () => /1 error\(s\) and 0 other finding\(s\) need your review/.test(await bodyText(s2)), "findings", 20000);
     const findings = await s2.text("[aria-label='Findings']");
     if (!/end @ 0\.25s/.test(findings) || !/text runs off the frame/.test(findings)) throw new Error("findings panel: " + findings);
-    await s2.click(`//li[@aria-label='Contact sheet']//button[normalize-space()='Check readiness']`);
+    await s2.click(`//li[@aria-label='Contact sheet']//button[normalize-space()='Prepare']`);
     await s2.waitFor(async () => /needs review: 1 error/.test(await s2.text("[aria-label='Contact sheet readiness']")), "decision required");
+    await s2.click(`//li[@aria-label='Contact sheet']//button[normalize-space()='Prepare']`); // close the panel again
     await s2.route("#/projects");
     await s2.waitFor(async () => /Production: Review required/.test(await s2.text("a[aria-label=alpha]")), "review required status");
+  });
+
+  await test("frames: contact sheet (after an explicit decision about Check findings) and stills are verified and previewed", async () => {
+    await s2.route("#/projects/1");
+    await s2.waitText("h1", /^alpha$/);
+    await s2.waitFor(async () => /No paid speech|Recorded spend:/.test(await bodyText(s2)), "page loaded");
+    await s2.click(`//li[@aria-label='Contact sheet']//button[normalize-space()='Prepare']`);
+    await s2.waitFor(async () => /needs review/.test(await s2.text("[aria-label='Contact sheet readiness']")), "findings decision shown");
+    const blocked = await s2.js("return [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Run Contact sheet')?.disabled;");
+    if (blocked !== true) throw new Error("Run must wait for the decision");
+    await s2.click(`//div[@aria-label='Contact sheet readiness']//label[contains(., 'needs review')]/input`);
+    await s2.click(byText("button", "Run Contact sheet"));
+    await s2.waitFor(async () => /Contact sheet written: out\/sheet\.jpg/.test(await bodyText(s2)), "sheet verified", 20000);
+    if (!/You chose to continue although/.test(await bodyText(s2))) throw new Error("decision not recorded in the run log");
+    await s2.click(`//li[@aria-label='Contact sheet']//button[normalize-space()='Prepare']`); // close
+    await s2.click(`//li[@aria-label='Stills']//button[normalize-space()='Prepare']`);
+    await s2.click(`//div[@aria-label='Stills readiness']//label[contains(., 'needs review')]/input`);
+    await s2.click(byText("button", "Run Stills"));
+    await s2.waitFor(async () => /2 still\(s\) written to out\/stills/.test(await bodyText(s2)), "stills verified", 20000);
+    await s2.click(`//li[@aria-label='Stills']//button[normalize-space()='Images']`);
+    await s2.waitFor(
+      async () => (await s2.js("return [...document.querySelectorAll('[aria-label=\"Still images\"] img')].filter(i => i.naturalWidth > 0).length;")) === 2,
+      "two stills rendered",
+    );
+    await s2.click(`//button[@aria-label='Show end']`);
+    await s2.waitFor(async () => /out\/stills\/end@end\.png/.test(await bodyText(s2)), "full view");
+    await s2.click(`//div[@role='dialog']//button[normalize-space()='Close' and not(@aria-label)]`);
   });
 
   await test("new project: created with explainroo init in a new folder, registered and opened", async () => {

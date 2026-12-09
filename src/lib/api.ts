@@ -405,3 +405,15 @@ export interface Spend {
   versions: number;
 }
 export const getProjectSpend = (projectId: number) => invoke<Spend>("get_project_spend", { projectId });
+
+// ---- M5.3: stage output images ----
+export interface OutputImage {
+  relPath: string;
+  label: string;
+  exists: boolean;
+  sizeBytes: number | null;
+  modified: number | null;
+}
+export const listStageImages = (projectId: number, stage: string) => invoke<OutputImage[]>("list_stage_images", { projectId, stage });
+export const readOutputImage = (projectId: number, relPath: string) => invoke<string>("read_output_image", { projectId, relPath });
+export const openOutputImage = (projectId: number, relPath: string) => invoke<void>("open_output_image", { projectId, relPath });

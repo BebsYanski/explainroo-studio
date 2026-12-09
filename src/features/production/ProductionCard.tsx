@@ -19,6 +19,7 @@ import {
 import { relativeTime } from "../../lib/format";
 import { cn } from "../../lib/cn";
 import { RunConsole } from "../runs/RunConsole";
+import { OutputGallery } from "./OutputGallery";
 import { RunStatusDot } from "../runs/labels";
 
 /**
@@ -53,7 +54,7 @@ export function ProductionCard({ projectId }: { projectId: number }) {
       <CardHeader
         title="Production stages"
         icon={<Clapperboard size={16} />}
-        description="Explainroo's stages for this project, in order. Studio checks readiness before a run and verifies every result. Estimate, Voice and Check can run in this version; the other stages show their readiness."
+        description="Explainroo's stages for this project, in order. Studio checks readiness before a run and verifies every result. Estimate, Voice, Check, Contact sheet and Stills can run in this version; Render and Verify show their readiness."
       />
       <SpendLine projectId={projectId} refreshKey={view?.stages.map((s) => s.latestRun?.id ?? 0).join(",") ?? ""} />
       {error && <ErrorState className="m-4" title="Could not load the stages" message={error} onRetry={reload} />}
@@ -104,6 +105,8 @@ function StageItem({
   viewing: boolean;
 }) {
   const run = s.latestRun;
+  const hasImages = s.id === "sheet" || s.id === "still";
+  const [showImages, setShowImages] = useState(false);
   return (
     <li aria-label={s.label}>
       <div className="flex flex-wrap items-start gap-3 px-4 py-3">
@@ -133,6 +136,11 @@ function StageItem({
             <p className="mt-1 text-xs text-subtle">Not run from Studio yet.</p>
           )}
         </div>
+        {hasImages && (
+          <Button size="sm" variant="ghost" aria-expanded={showImages} onClick={() => setShowImages((v) => !v)}>
+            {showImages ? "Hide images" : "Images"}
+          </Button>
+        )}
         {run && !viewing && (
           <Button size="sm" variant="ghost" onClick={() => onView(run.id)}>
             View run
@@ -148,6 +156,11 @@ function StageItem({
           {s.runnable ? "Prepare" : "Check readiness"}
         </Button>
       </div>
+      {hasImages && showImages && (
+        <div className="mx-4 mb-4">
+          <OutputGallery projectId={projectId} stage={s.id as "sheet" | "still"} refreshKey={`${run?.id ?? 0}-${run?.status ?? ""}`} />
+        </div>
+      )}
       {open && <Readiness projectId={projectId} stage={s} onStarted={onStarted} />}
     </li>
   );

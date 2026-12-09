@@ -15,7 +15,7 @@ use std::sync::Arc;
 use tauri::State;
 
 /// Stages that may be started from Studio in this version.
-pub const RUNNABLE_STAGES: &[&str] = &["estimate", "voice", "check"];
+pub const RUNNABLE_STAGES: &[&str] = &["estimate", "voice", "check", "sheet", "still"];
 pub const STAGE_PREFIX: &str = "stage:";
 
 #[derive(Serialize)]
@@ -354,4 +354,49 @@ pub async fn get_project_spend(
     .await
     .map_err(|e| AppError::Invalid(format!("history failed: {e}")))?
     .map_err(AppError::Invalid)
+}
+
+/// Images a stage produced (contact sheet, stills), with existence and size.
+#[tauri::command]
+pub async fn list_stage_images(
+    db: State<'_, Db>,
+    project_id: i64,
+    stage: String,
+) -> Result<Vec<crate::services::outputs::OutputImage>, AppError> {
+    let project = db.get_project(project_id)?;
+    let dir = PathBuf::from(&project.path);
+    let ids = std::fs::read_to_string(dir.join("script.md"))
+        .map(|s| stages::scene_ids(&s))
+        .unwrap_or_default();
+    Ok(crate::services::outputs::stage_images(&dir, &stage, &ids))
+}
+
+/// One output image as a data URL. Only PNG/JPEG files inside the project's out folder.
+#[tauri::command]
+pub async fn read_output_image(
+    db: State<'_, Db>,
+    project_id: i64,
+    rel_path: String,
+) -> Result<String, AppError> {
+    let project = db.get_project(project_id)?;
+    let path = crate::services::outputs::resolve_output(Path::new(&project.path), &rel_path)?;
+    tauri::async_runtime::spawn_blocking(move || crate::services::outputs::data_url(&path))
+        .await
+        .map_err(|e| AppError::Invalid(format!("reading the image failed: {e}")))?
+}
+
+/// Opens one output image in the system's image viewer (same checks as previews).
+#[tauri::command]
+pub async fn open_output_image(
+    app: tauri::AppHandle,
+    db: State<'_, Db>,
+    project_id: i64,
+    rel_path: String,
+) -> Result<(), AppError> {
+    use tauri_plugin_opener::OpenerExt;
+    let project = db.get_project(project_id)?;
+    let path = crate::services::outputs::resolve_output(Path::new(&project.path), &rel_path)?;
+    app.opener()
+        .open_path(path.display().to_string(), None::<&str>)
+        .map_err(|e| AppError::Invalid(format!("could not open the image: {e}")))
 }
