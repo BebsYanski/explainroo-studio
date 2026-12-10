@@ -14,6 +14,12 @@ pub mod process;
 mod store;
 pub mod tasks;
 
+/// Run rows for other modules' tests.
+#[cfg(test)]
+pub mod store_test {
+    pub use super::store::test_support::{finish, insert};
+}
+
 use crate::db::{AppError, Db};
 use output::{OutputBuffer, OutputLine, Stream};
 use process::Signal;
@@ -155,6 +161,8 @@ pub struct RunExtras {
     pub capture_stdout: bool,
     pub verifier: Option<Verifier>,
     pub explainroo_version: Option<String>,
+    /// The automatic run this stage belongs to.
+    pub batch_id: Option<String>,
 }
 
 /// Most stdout kept for a verifier (JSON stages print far less).
@@ -331,6 +339,7 @@ impl Runner {
             stage,
             argv: &argv,
             explainroo_version: extras.explainroo_version.as_deref(),
+            batch_id: extras.batch_id.as_deref(),
         })?;
 
         let log_file = fs::create_dir_all(&self.cfg.log_dir).ok().and_then(|_| {

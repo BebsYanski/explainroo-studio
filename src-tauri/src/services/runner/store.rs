@@ -38,20 +38,22 @@ pub struct NewRun<'a> {
     pub stage: &'a str,
     pub argv: &'a [String],
     pub explainroo_version: Option<&'a str>,
+    pub batch_id: Option<&'a str>,
 }
 
 impl Db {
     pub(crate) fn insert_run(&self, run: &NewRun<'_>) -> Result<RunRecord, AppError> {
         let conn = self.lock()?;
         conn.execute(
-            "INSERT INTO runs (project_id, mode, stage, argv_json, status, started_at, explainroo_version)
-             VALUES (?1, ?2, ?3, ?4, 'running', strftime('%Y-%m-%d %H:%M:%f', 'now'), ?5)",
+            "INSERT INTO runs (project_id, mode, stage, argv_json, status, started_at, explainroo_version, batch_id)
+             VALUES (?1, ?2, ?3, ?4, 'running', strftime('%Y-%m-%d %H:%M:%f', 'now'), ?5, ?6)",
             params![
                 run.project_id,
                 run.mode,
                 run.stage,
                 serde_json::to_string(run.argv).unwrap_or_else(|_| "[]".into()),
-                run.explainroo_version
+                run.explainroo_version,
+                run.batch_id
             ],
         )?;
         let id = conn.last_insert_rowid();
@@ -140,6 +142,16 @@ impl Db {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    /// Runs of one automatic run, oldest first.
+    pub(crate) fn batch_runs(&self, batch_id: &str) -> Result<Vec<RunRecord>, AppError> {
+        let conn = self.lock()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {COLUMNS} FROM runs WHERE batch_id = ?1 ORDER BY id"
+        ))?;
+        let rows = stmt.query_map([batch_id], map)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     pub(crate) fn get_run(&self, id: i64) -> Result<RunRecord, AppError> {
         let conn = self.lock()?;
         conn.query_row(
@@ -175,5 +187,26 @@ impl Db {
              WHERE status = 'running'",
             [],
         )?)
+    }
+}
+
+#[cfg(test)]
+pub mod test_support {
+    use super::*;
+
+    pub fn insert(db: &Db, project_id: i64, stage: &str, batch: &str) -> RunRecord {
+        db.insert_run(&NewRun {
+            project_id,
+            mode: "automatic",
+            stage,
+            argv: &[],
+            explainroo_version: None,
+            batch_id: Some(batch),
+        })
+        .unwrap()
+    }
+
+    pub fn finish(db: &Db, id: i64, status: RunStatus) {
+        db.finish_run(id, status, None, 1, false, "test").unwrap();
     }
 }

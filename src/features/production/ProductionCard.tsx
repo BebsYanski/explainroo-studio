@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { AlertTriangle, ChevronDown, ChevronRight, Clapperboard, Info, Play, ShieldAlert, XCircle } from "lucide-react";
+import { ChevronDown, ChevronRight, Clapperboard, Play } from "lucide-react";
 import { Badge, Button, Card, CardHeader, ErrorState, Skeleton, useToast } from "../../components/ui";
 import {
   acknowledgeExplainrooVersion,
@@ -10,7 +9,6 @@ import {
   onRunState,
   preflightStage,
   startStage,
-  type PreflightItem,
   type PreflightReport,
   type RunRecord,
   type Spend,
@@ -18,8 +16,9 @@ import {
   type StagesView,
 } from "../../lib/api";
 import { relativeTime } from "../../lib/format";
-import { cn } from "../../lib/cn";
 import { RunConsole } from "../runs/RunConsole";
+import { BatchPanel } from "./BatchPanel";
+import { ItemList } from "./ItemList";
 import { OutputGallery } from "./OutputGallery";
 import { VideoPanel } from "./VideoPanel";
 import { RunStatusDot } from "../runs/labels";
@@ -61,6 +60,7 @@ export function ProductionCard({ projectId }: { projectId: number }) {
       <SpendLine projectId={projectId} refreshKey={view?.stages.map((s) => s.latestRun?.id ?? 0).join(",") ?? ""} />
       {error && <ErrorState className="m-4" title="Could not load the stages" message={error} onRetry={reload} />}
       {!view && !error && <Skeleton className="m-4 h-40" />}
+      {view && <BatchPanel projectId={projectId} stages={view.stages} onRun={setLiveRun} />}
       {view && (
         <ol className="divide-y divide-line">
           {view.stages.map((s) => (
@@ -306,45 +306,6 @@ function Readiness({ projectId, stage, onStarted }: { projectId: number; stage: 
         )}
       </div>
     </div>
-  );
-}
-
-function ItemList({ items, kind, onAcknowledge }: { items: PreflightItem[]; kind: "blocker" | "warning"; onAcknowledge?: () => void }) {
-  if (items.length === 0) return null;
-  return (
-    <ul className="space-y-1.5" aria-label={kind === "blocker" ? "Blockers" : "Warnings"}>
-      {items.map((i, n) => (
-        <li key={`${i.code}-${n}`} className={cn("flex items-start gap-2 text-xs", kind === "blocker" ? "text-danger" : "text-warning")}>
-          {kind === "blocker" ? (
-            i.code === "paidVoiceBlocked" ? (
-              <ShieldAlert size={14} className="mt-px shrink-0" aria-hidden />
-            ) : (
-              <XCircle size={14} className="mt-px shrink-0" aria-hidden />
-            )
-          ) : i.code === "externalUnchecked" || i.code === "variants" ? (
-            <Info size={14} className="mt-px shrink-0" aria-hidden />
-          ) : (
-            <AlertTriangle size={14} className="mt-px shrink-0" aria-hidden />
-          )}
-          <span className="flex-1 text-fg/90">{i.message}</span>
-          {i.action === "diagnostics" && (
-            <Link to="/diagnostics" className="shrink-0 text-accent hover:underline">
-              Open Diagnostics
-            </Link>
-          )}
-          {i.action === "settings" && (
-            <Link to="/settings" className="shrink-0 text-accent hover:underline">
-              Open Settings
-            </Link>
-          )}
-          {i.action === "acknowledgeVersion" && onAcknowledge && (
-            <button type="button" onClick={onAcknowledge} className="shrink-0 text-accent hover:underline">
-              Acknowledge
-            </button>
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }
 

@@ -466,6 +466,7 @@ fn runs_left_running_by_a_previous_session_become_interrupted() {
             stage: "test:x",
             argv: &["x".into()],
             explainroo_version: None,
+            batch_id: None,
         })
         .unwrap();
     // A new runner (next app start) sweeps it.
@@ -529,6 +530,7 @@ fn a_verifier_decides_the_outcome_and_its_checks_are_stored() {
         notes: vec!["a note for the log".into()],
         capture_stdout: true,
         explainroo_version: Some("0.5.0".into()),
+        batch_id: None,
         verifier: Some(Box::new(|info: &FinishInfo<'_>| {
             let parsed: serde_json::Value =
                 serde_json::from_str(info.stdout.trim()).unwrap_or_default();
@@ -585,6 +587,7 @@ fn a_cancelled_run_is_never_verified() {
         notes: vec![],
         capture_stdout: true,
         explainroo_version: None,
+        batch_id: None,
         verifier: Some(Box::new(move |_: &FinishInfo<'_>| {
             flag.store(true, Ordering::SeqCst);
             Outcome {

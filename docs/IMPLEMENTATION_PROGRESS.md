@@ -1,6 +1,6 @@
 # Explainroo Studio: Implementation Progress (restore point)
 
-Last updated: 2026-12-09, M5.4 Render, Verify, Completed. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
+Last updated: 2026-12-10, M5.5 automatic mode. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
 
 ## Working agreement (since 2026-12-03)
 - Claude Code is the primary implementation agent (CLAUDE.md section 1): it edits, builds, tests, packages and commits directly, and reports real results only. The owner reviews builds and makes product, security, cost and irreversible decisions.
@@ -26,7 +26,8 @@ Last updated: 2026-12-09, M5.4 Render, Verify, Completed. Governing brief: `CLAU
 | M5.2 Check (findings review) | Done (0.8.0) | see below |
 | M5.3 Contact sheet and stills | Done (0.9.0) | see below |
 | M5.4 Render and Verify (Completed status) | Done (0.10.0) | see below |
-| M5.5 Automatic mode | Next | roadmap |
+| M5.5 Automatic mode | Done (0.11.0) | see below |
+| Phase D file and asset workspace | Next | roadmap |
 
 ## Takeover audit (2026-12-03)
 **Implemented and working:** Tauri 2 + React 19 + TS + Vite 8 + Tailwind 4; Rust-owned SQLite (rusqlite, WAL, `user_version` migrations, schema v2); settings allowlist; read-only scanner (no symlinks, depth 8, caps, skip lists); import with canonical paths and `ON CONFLICT DO NOTHING`; detail page; display-name rename, archive flag, note; `missing` flag; native folder pickers in Rust (UI never supplies paths to register).
@@ -118,8 +119,13 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
 - CI: macOS jobs for 0.9.0 could not get a GitHub runner (GitHub capacity annotation); re-run queued.
 - Tests: Rust 118 (incl. media server refusals and ranges, Completed rules, video path rules), frontend 95, E2E 20/20.
 
+## M5.5 Automatic mode (2026-12-10)
+- Batch engine, whole-batch preflight, recorded decisions, migration 5, Automatic run panel.
+- Real checks on an init-made scratch project: six stages in 97 s, all succeeded; Render cancelled mid-run in 0.7 s with no leftover Chrome/ffmpeg (S3). Upgrade rehearsal on a copy of the owner's database (4 to 5): 7 projects kept.
+- Tests: Rust 128, frontend 101, E2E 23/23.
+
 ## Next step
-M5.5: automatic mode (selected stages in order, halt on failure, pause on Check findings with a recorded decision; cost gate for the whole batch).
+Phase D: file browser and editor with backups and external-change detection, then the asset browser. Phase C (production) is complete.
 
 ## History (pre-takeover verification notes)
 

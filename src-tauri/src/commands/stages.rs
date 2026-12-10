@@ -1,8 +1,9 @@
 //! Production stages: definitions with each stage's latest run, preflight, acknowledging an
-//! untested Explainroo version, starting a stage, and spend from Explainroo's history. Estimate,
-//! Voice and Check may run; the other stages show their readiness until their milestones.
+//! untested Explainroo version, starting a stage, spend from Explainroo's history, stage output
+//! images and the rendered video. `launch` is shared by guided and automatic mode.
 
 use crate::db::{AppError, Db};
+use crate::services::batch::Batches;
 use crate::services::environment::{self, EnvironmentCache, EnvironmentReport, ExplainrooState};
 use crate::services::projects::detail;
 use crate::services::runner::{CommandSpec, RunExtras, RunRecord, Runner};
@@ -68,15 +69,15 @@ pub async fn list_stages(
     })
 }
 
-struct Prepared {
-    report: PreflightReport,
+pub(super) struct Prepared {
+    pub(super) report: PreflightReport,
     stage: &'static Stage,
     project_dir: PathBuf,
     env: EnvironmentReport,
     args: Vec<String>,
 }
 
-async fn prepare(
+pub(super) async fn prepare(
     db: &Db,
     cache: &EnvironmentCache,
     runner: &Runner,
@@ -148,20 +149,24 @@ pub async fn preflight_stage(
     db: State<'_, Db>,
     cache: State<'_, EnvironmentCache>,
     runner: State<'_, Arc<Runner>>,
+    batches: State<'_, Arc<Batches>>,
     project_id: i64,
     stage: String,
     options: Option<Vec<String>>,
 ) -> Result<PreflightReport, AppError> {
-    Ok(prepare(
-        &db,
-        &cache,
-        &runner,
-        project_id,
-        &stage,
-        &options.unwrap_or_default(),
-    )
-    .await?
-    .report)
+    let options = options.unwrap_or_default();
+    let mut report = prepare(&db, &cache, &runner, project_id, &stage, &options)
+        .await?
+        .report;
+    if batches.is_open(project_id) {
+        report.ready = false;
+        report.blockers.push(preflight::Item {
+            code: "batchOpen",
+            message: BATCH_OPEN.into(),
+            action: None,
+        });
+    }
+    Ok(report)
 }
 
 /// Records that the user accepts running the currently installed (untested) Explainroo version.
@@ -179,25 +184,70 @@ pub async fn acknowledge_explainroo_version(
     Ok(version)
 }
 
-/// Starts a stage after a fresh preflight. Refuses when anything blocks, or when a confirmation
-/// (paid voice, --force) was not explicitly accepted in `confirmed`.
+/// Blocks guided runs while an automatic run is open for the project.
+pub(super) fn refuse_if_batch_open(batches: &Batches, project_id: i64) -> Result<(), AppError> {
+    if batches.is_open(project_id) {
+        return Err(AppError::Busy(BATCH_OPEN.into()));
+    }
+    Ok(())
+}
+
+const BATCH_OPEN: &str = "An automatic run is open for this project. Finish or end it first.";
+
+/// Starts one stage in guided mode.
 #[tauri::command]
+#[expect(clippy::too_many_arguments, reason = "four of them are Tauri state")]
 pub async fn start_stage(
     db: State<'_, Db>,
     cache: State<'_, EnvironmentCache>,
     runner: State<'_, Arc<Runner>>,
+    batches: State<'_, Arc<Batches>>,
     project_id: i64,
     stage: String,
     options: Option<Vec<String>>,
     confirmed: Option<Vec<String>>,
 ) -> Result<RunRecord, AppError> {
+    refuse_if_batch_open(&batches, project_id)?;
+    let request = Launch {
+        project_id,
+        stage,
+        options: options.unwrap_or_default(),
+        confirmed: confirmed.unwrap_or_default(),
+        batch_id: None,
+    };
+    launch(&db, &cache, &runner, request).await
+}
+
+pub(super) struct Launch {
+    pub project_id: i64,
+    pub stage: String,
+    pub options: Vec<String>,
+    pub confirmed: Vec<String>,
+    /// Set when an automatic run starts the stage.
+    pub batch_id: Option<String>,
+}
+
+/// Starts a stage after a fresh preflight. Refuses when anything blocks, or when a confirmation
+/// (paid voice, --force, Check findings) is not in `confirmed`.
+pub(super) async fn launch(
+    db: &Db,
+    cache: &EnvironmentCache,
+    runner: &Arc<Runner>,
+    request: Launch,
+) -> Result<RunRecord, AppError> {
+    let Launch {
+        project_id,
+        stage,
+        options,
+        confirmed,
+        batch_id,
+    } = request;
     if !RUNNABLE_STAGES.contains(&stage.as_str()) {
         return Err(AppError::Invalid(format!(
             "Running the {stage} stage from Studio is not available yet."
         )));
     }
-    let options = options.unwrap_or_default();
-    let p = prepare(&db, &cache, &runner, project_id, &stage, &options).await?;
+    let p = prepare(db, cache, runner, project_id, &stage, &options).await?;
     if !p.report.ready {
         let reasons: Vec<String> = p
             .report
@@ -210,7 +260,6 @@ pub async fn start_stage(
             reasons.join(" ")
         )));
     }
-    let confirmed = confirmed.unwrap_or_default();
     if let Some(c) = p
         .report
         .confirmations
@@ -293,8 +342,14 @@ pub async fn start_stage(
     if p.report.confirmations.iter().any(|c| c.code == "maySpend") {
         notes.push("You confirmed that this run may buy speech.".to_string());
     }
+    let mode = if batch_id.is_some() {
+        "automatic"
+    } else {
+        "guided"
+    };
     let extras = RunExtras {
         notes,
+        batch_id,
         capture_stdout: p.stage.json,
         explainroo_version: p.env.explainroo.status.version.clone(),
         verifier: Some(Box::new(move |info| {
@@ -328,7 +383,7 @@ pub async fn start_stage(
     runner.start_with(
         project_id,
         &format!("{STAGE_PREFIX}{stage}"),
-        "guided",
+        mode,
         spec,
         extras,
     )

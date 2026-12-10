@@ -21,6 +21,7 @@ export function mockInvoke(handlers: Record<string, Handler>) {
     get_active_runs: () => [],
     list_runs: () => [],
     list_runner_tasks: () => [],
+    get_batch: () => null,
     ...handlers,
   };
   const mock = vi.mocked(invoke);

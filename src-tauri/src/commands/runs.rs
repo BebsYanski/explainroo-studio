@@ -42,9 +42,11 @@ pub fn list_runner_tasks() -> Vec<TaskInfo> {
 pub async fn start_run(
     db: State<'_, Db>,
     runner: State<'_, Arc<Runner>>,
+    batches: State<'_, Arc<crate::services::batch::Batches>>,
     project_id: i64,
     task: String,
 ) -> Result<RunRecord, AppError> {
+    super::stages::refuse_if_batch_open(&batches, project_id)?;
     let project = db.get_project(project_id)?;
     let dir = std::path::Path::new(&project.path);
     if !detail::is_available(dir) {

@@ -88,6 +88,26 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_run_verifications_run ON run_verifications(run_id);
     ALTER TABLE runs ADD COLUMN result_json TEXT;",
+    // Migration 5: automatic runs (ARCHITECTURE 6.1), plus why a batch stopped. A decision can be
+    // about a stage that was refused before it ran, so run_id may be NULL.
+    "CREATE TABLE batches (
+        id          TEXT PRIMARY KEY,
+        project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        stages_json TEXT NOT NULL,
+        status      TEXT NOT NULL CHECK (status IN ('running','paused','halted','completed','cancelled')),
+        reason      TEXT,
+        started_at  TEXT NOT NULL,
+        finished_at TEXT
+    );
+    CREATE INDEX idx_batches_project ON batches(project_id, started_at DESC);
+    CREATE TABLE batch_decisions (
+        id         INTEGER PRIMARY KEY,
+        batch_id   TEXT NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+        run_id     INTEGER REFERENCES runs(id) ON DELETE CASCADE,
+        decision   TEXT NOT NULL CHECK (decision IN ('continue','stop','retry')),
+        decided_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_runs_batch ON runs(batch_id);",
 ];
 
 /// Only these settings may be written from the UI.

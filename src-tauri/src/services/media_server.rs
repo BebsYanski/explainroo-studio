@@ -25,7 +25,8 @@ struct Running {
     files: Arc<Mutex<HashMap<String, PathBuf>>>,
 }
 
-fn token() -> Result<String, String> {
+/// A random 128-bit id as 32 hex digits.
+pub(crate) fn token() -> Result<String, String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|e| format!("no randomness: {e}"))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())

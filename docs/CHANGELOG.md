@@ -4,7 +4,15 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.10.0 (not a published release)._
+_Local build 0.11.0 (not a published release)._
+
+### Added (0.11.0)
+- **Automatic run**: tick stages and Studio runs them in order. It stops if a stage fails (retry or end, never skip) and pauses on Check findings (run Check again, continue, or stop; the choice is recorded). Readiness and cost are checked for the whole run first and again before every stage.
+
+### Changed (0.11.0)
+- Database upgraded to schema 5; a backup is written first.
+
+_Local build 0.10.0:_
 
 ### Added (0.10.0)
 - **Render and Verify run from Studio.** A final render counts only when Explainroo's own history has it with the same file hash; Verify must pass for that exact file.

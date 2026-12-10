@@ -437,3 +437,38 @@ export interface VideoPreview {
 }
 export const videoPreview = (projectId: number, draft: boolean) => invoke<VideoPreview | null>("video_preview", { projectId, draft });
 export const openVideo = (projectId: number, draft: boolean) => invoke<void>("open_video", { projectId, draft });
+
+// ---- M5.5: automatic runs ----
+export interface BatchStep {
+  stage: string;
+  options: string[];
+}
+export interface BatchPreflight {
+  ready: boolean;
+  steps: BatchStep[];
+  blockers: PreflightItem[];
+  warnings: PreflightItem[];
+  confirmations: PreflightItem[];
+}
+export type BatchStatus = "running" | "paused" | "halted" | "completed" | "cancelled";
+export interface BatchView {
+  id: string;
+  projectId: number;
+  status: BatchStatus;
+  reason: string | null;
+  position: number;
+  steps: (BatchStep & { run: RunRecord | null })[];
+  startedAt: string;
+  /** Null while the batch is running or waiting for a decision. */
+  finishedAt: string | null;
+}
+export type BatchDecision = "continue" | "retry" | "stop";
+export const preflightBatch = (projectId: number, steps: BatchStep[]) => invoke<BatchPreflight>("preflight_batch", { projectId, steps });
+export const startBatch = (projectId: number, steps: BatchStep[], confirmed: string[]) =>
+  invoke<BatchView>("start_batch", { projectId, steps, confirmed });
+export const getBatch = (projectId: number) => invoke<BatchView | null>("get_batch", { projectId });
+export const decideBatch = (batchId: string, decision: BatchDecision) => invoke<void>("decide_batch", { batchId, decision });
+export const cancelBatch = (batchId: string) => invoke<void>("cancel_batch", { batchId });
+export function onBatchState(cb: (b: BatchView) => void): () => void {
+  return subscribe<BatchView>("batch-state", cb);
+}

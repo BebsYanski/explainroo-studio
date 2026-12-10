@@ -84,6 +84,7 @@ writeFileSync(
     "  console.log(JSON.stringify({ issues: [], duration: 5, scenes: 2 }, null, 2)); process.exit(0);",
     "}",
     "const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');",
+    "if (a[0] === 'sheet' && fs.existsSync(a[1] + '/FAIL_SHEET')) { console.error('error: sheet failed on purpose'); process.exit(1); }",
     "if (a[0] === 'sheet') { fs.mkdirSync(a[1] + '/out', { recursive: true }); fs.writeFileSync(a[1] + '/out/sheet.jpg', PNG); console.log('out/sheet.jpg (12 frames)'); process.exit(0); }",
     "if (a[0] === 'still') {",
     "  const dir = a[1]; const ids = [...fs.readFileSync(dir + '/script.md', 'utf8').matchAll(/^##\\s+(\\S+)/gm)].map((m) => m[1]);",
@@ -546,6 +547,61 @@ try {
   await test("recently opened lists the project that was opened", async () => {
     await s2.route("#/");
     await s2.waitFor(async () => /Recently opened[\s\S]*Beta renamed/.test(await bodyText(s2)), "recent list");
+  });
+
+  // ----- automatic mode -----
+  let cur = s2;
+  const panel = () => cur.text("section[aria-label='Automatic run']");
+  const startAutomatic = async (stages) => {
+    await cur.click(`//section[@aria-label='Automatic run']//button[starts-with(normalize-space(), 'Set up')]`);
+    for (const st of stages) await cur.click(`//section[@aria-label='Automatic run']//label[normalize-space()='${st}']/input`);
+    await cur.click(`//section[@aria-label='Automatic run']//button[normalize-space()='Check readiness']`);
+    await cur.waitFor(async () => /Ready/.test(await panel()), "automatic run ready");
+    await cur.click(byText("button", "Start automatic run"));
+  };
+
+  await test("automatic: findings pause it; after a fix and a new Check it runs to a verified video", async () => {
+    await cur.route("#/projects/1");
+    await cur.waitText("h1", /^alpha$/);
+    await startAutomatic(["Check", "Contact sheet", "Render", "Verify"]);
+    await cur.waitFor(async () => /Waiting for your decision/.test(await panel()), "paused on findings", 20000);
+    if (/Succeeded/.test(await panel())) throw new Error("nothing may run past findings");
+    writeFileSync(join(videos, "alpha", "scenes.js"), "// fixed\n");
+    await cur.click(byText("button", "Run Check again"));
+    await cur.waitFor(async () => /Completed/.test(await panel()), "automatic run completed", 60000);
+    if ((await panel()).split("Succeeded").length !== 5) throw new Error("expected four succeeded stages: " + (await panel()));
+    await cur.route("#/projects");
+    await cur.waitFor(async () => /Production: Completed/.test(await cur.text("a[aria-label=alpha]")), "Completed status");
+  });
+
+  await test("automatic: a failure halts it, later stages do not run, and guided runs wait until it is ended", async () => {
+    writeFileSync(join(videos, "alpha", "FAIL_SHEET"), "");
+    await cur.route("#/projects/1");
+    await cur.waitText("h1", /^alpha$/);
+    await startAutomatic(["Contact sheet", "Stills"]);
+    await cur.waitFor(async () => /Stopped by a problem/.test(await panel()), "halted", 20000);
+    if (!/Stills\s*Waiting/.test(await panel())) throw new Error("Stills must not run: " + (await panel()));
+    if (/Continue anyway/.test(await panel())) throw new Error("a failure must not be skippable");
+    await cur.click(`//li[@aria-label='Estimate']//button[normalize-space()='Prepare']`);
+    await cur.waitFor(async () => /An automatic run is open/.test(await cur.text("[aria-label='Estimate readiness']")), "guided run blocked");
+    rmSync(join(videos, "alpha", "FAIL_SHEET"));
+    await cur.click(byText("button", "Retry Contact sheet"));
+    await cur.waitFor(async () => /Completed/.test(await panel()), "completed after retry", 30000);
+  });
+
+  await test("automatic: a paused run is closed by a restart, never resumed", async () => {
+    writeFileSync(join(videos, "alpha", "scenes.js"), "// OVERFLOW\n");
+    await cur.route("#/projects");
+    await cur.route("#/projects/1");
+    await cur.waitText("h1", /^alpha$/);
+    await startAutomatic(["Check", "Stills"]);
+    await cur.waitFor(async () => /Waiting for your decision/.test(await panel()), "paused", 20000);
+    await cur.quit();
+    session = cur = await Session.start();
+    await cur.route("#/projects/1");
+    await cur.waitText("h1", /^alpha$/);
+    await cur.waitFor(async () => /Studio was closed before this run ended/.test(await panel()), "closed by restart");
+    if (/Continue anyway|Run Check again/.test(await panel())) throw new Error("must not be resumable");
   });
 } catch (e) {
   results.push([false, "suite setup", e]);

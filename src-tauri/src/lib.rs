@@ -3,6 +3,7 @@ mod db;
 pub mod selftest;
 mod services;
 
+use services::batch::Batches;
 use services::runner::{Runner, RunnerConfig};
 use std::sync::Arc;
 use tauri::Manager;
@@ -21,9 +22,20 @@ pub fn run() {
                 observer,
                 RunnerConfig::new(dir.join("logs")),
             )?;
+            let cache = services::environment::EnvironmentCache::default();
+            let batches = Batches::new(
+                database.clone(),
+                Arc::new(commands::batches::AppLauncher {
+                    db: database.clone(),
+                    cache: cache.clone(),
+                    runner: runner.clone(),
+                }),
+                Arc::new(commands::batches::TauriBatchObserver(app.handle().clone())),
+            )?;
             app.manage(database);
             app.manage(runner);
-            app.manage(services::environment::EnvironmentCache::default());
+            app.manage(batches);
+            app.manage(cache);
             app.manage(services::media_server::MediaServer::default());
             Ok(())
         })
@@ -71,16 +83,25 @@ pub fn run() {
             commands::stages::open_video,
             commands::create::get_create_catalog,
             commands::create::pick_location,
-            commands::create::create_project
+            commands::create::create_project,
+            commands::batches::preflight_batch,
+            commands::batches::start_batch,
+            commands::batches::get_batch,
+            commands::batches::decide_batch,
+            commands::batches::cancel_batch
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
             // No process may outlive Studio: stop active runs when the app exits.
-            if let tauri::RunEvent::Exit = event
-                && let Some(runner) = app.try_state::<Arc<Runner>>()
-            {
-                runner.shutdown();
+            if let tauri::RunEvent::Exit = event {
+                // Batches first, so none starts another stage while its run is being stopped.
+                if let Some(batches) = app.try_state::<Arc<Batches>>() {
+                    batches.shutdown();
+                }
+                if let Some(runner) = app.try_state::<Arc<Runner>>() {
+                    runner.shutdown();
+                }
             }
         });
 }
