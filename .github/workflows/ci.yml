@@ -28,8 +28,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest, macos-26-intel]
     runs-on: ${{ matrix.os }}
+    # macOS reports but does not block (owner decision, 2026-12-10): GitHub often has no macOS
+    # runner free. This also hides real macOS failures from the overall result, so the macOS job
+    # must be read on its own before claiming macOS works.
+    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
     steps:
       - uses: actions/checkout@v4
       - name: Linux system packages for Tauri
