@@ -2,6 +2,7 @@ use super::refs::{Analysis, Usage, string_literals};
 use super::thumbs::Thumbs;
 use super::*;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::symlink;
 
 /// Every file under `dir` with its bytes, to prove nothing in a project changed.
@@ -179,6 +180,7 @@ fn a_path_built_from_anything_makes_every_unreferenced_state_unknown() {
 }
 
 #[test]
+#[cfg(unix)]
 fn links_are_listed_but_never_followed_previewed_or_opened() {
     let (t, p) = project();
     let outside = t.path().join("secret.png");
@@ -199,6 +201,11 @@ fn links_are_listed_but_never_followed_previewed_or_opened() {
         "linked folders are not walked"
     );
     assert!(resolve(&p, "assets/link.png").is_err());
+}
+
+#[test]
+fn resolve_refuses_anything_outside_assets_or_not_a_file() {
+    let (_t, p) = project();
     for bad in [
         "assets/../scenes.js",
         "scenes.js",
