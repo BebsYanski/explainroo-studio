@@ -94,7 +94,7 @@ fn editable(path: &Path) -> bool {
         .is_some_and(|e| EDITABLE.contains(&e.to_ascii_lowercase().as_str()))
 }
 
-fn rel_string(rel: &Path) -> String {
+pub(crate) fn rel_string(rel: &Path) -> String {
     rel.components()
         .map(|c| c.as_os_str().to_string_lossy().to_string())
         .collect::<Vec<_>>()
@@ -104,7 +104,27 @@ fn rel_string(rel: &Path) -> String {
 /// The editable text files of a project, main files first.
 pub fn list(project: &Path) -> Vec<FileEntry> {
     let mut out = Vec::new();
-    walk(project, Path::new(""), 0, &mut out);
+    let opts = WalkOpts {
+        max_depth: MAX_DEPTH,
+        max_entries: MAX_FILES,
+        skip_top: SKIP_DIRS,
+    };
+    walk_tree(project, Path::new(""), &opts, &mut |found| {
+        if let Found::File { rel, size, .. } = found
+            && editable(rel)
+            && size <= MAX_FILE_BYTES
+        {
+            let rel_path = rel_string(rel);
+            out.push(FileEntry {
+                main: MAIN_FILES.contains(&rel_path.as_str()),
+                language: language(rel),
+                rel_path,
+                size,
+            });
+            return true;
+        }
+        false
+    });
     out.sort_by_key(|f| {
         (
             MAIN_FILES
@@ -117,46 +137,103 @@ pub fn list(project: &Path) -> Vec<FileEntry> {
     out
 }
 
-fn walk(root: &Path, rel: &Path, depth: usize, out: &mut Vec<FileEntry>) {
+/// Limits for [`walk_tree`].
+pub(crate) struct WalkOpts<'a> {
+    pub max_depth: usize,
+    /// Stop after this many accepted entries.
+    pub max_entries: usize,
+    /// Folder names skipped directly under the start folder.
+    pub skip_top: &'a [&'a str],
+}
+
+/// What [`walk_tree`] reports. Symbolic links are reported, never followed.
+pub(crate) enum Found<'a> {
+    File {
+        rel: &'a Path,
+        size: u64,
+        modified_ms: u64,
+    },
+    Link {
+        rel: &'a Path,
+    },
+}
+
+/// Read-only walk shared by the file workspace and the asset browser: sorted, hidden entries and
+/// `node_modules` skipped, links reported but not followed. `visit` returns true when it kept the
+/// entry (counted against `max_entries`). Returns true when the limit cut the walk short.
+pub(crate) fn walk_tree(
+    root: &Path,
+    start: &Path,
+    opts: &WalkOpts,
+    visit: &mut dyn FnMut(Found) -> bool,
+) -> bool {
+    let mut kept = 0;
+    walk_inner(root, start, 0, opts, visit, &mut kept)
+}
+
+fn walk_inner(
+    root: &Path,
+    rel: &Path,
+    depth: usize,
+    opts: &WalkOpts,
+    visit: &mut dyn FnMut(Found) -> bool,
+    kept: &mut usize,
+) -> bool {
     let Ok(entries) = std::fs::read_dir(root.join(rel)) else {
-        return;
+        return false;
     };
     let mut entries: Vec<_> = entries.flatten().collect();
     entries.sort_by_key(|e| e.file_name());
     for e in entries {
-        if out.len() >= MAX_FILES {
-            return;
+        if *kept >= opts.max_entries {
+            return true;
         }
         let name = e.file_name().to_string_lossy().to_string();
         let Ok(ft) = e.file_type() else { continue };
-        if name.starts_with('.') || ft.is_symlink() {
+        if name.starts_with('.') {
             continue;
         }
         let child = rel.join(&name);
-        if ft.is_dir() {
-            if depth < MAX_DEPTH
-                && !(depth == 0 && SKIP_DIRS.contains(&name.as_str()))
-                && name != "node_modules"
-            {
-                walk(root, &child, depth + 1, out);
+        if ft.is_symlink() {
+            if visit(Found::Link { rel: &child }) {
+                *kept += 1;
             }
-        } else if ft.is_file() && editable(&child) {
-            let size = e.metadata().map(|m| m.len()).unwrap_or(0);
-            if size <= MAX_FILE_BYTES {
-                let rel_path = rel_string(&child);
-                out.push(FileEntry {
-                    main: MAIN_FILES.contains(&rel_path.as_str()),
-                    language: language(&child),
-                    rel_path,
-                    size,
-                });
+        } else if ft.is_dir() {
+            if depth < opts.max_depth
+                && !(depth == 0 && opts.skip_top.contains(&name.as_str()))
+                && name != "node_modules"
+                && walk_inner(root, &child, depth + 1, opts, visit, kept)
+            {
+                return true;
+            }
+        } else if ft.is_file() {
+            let meta = e.metadata().ok();
+            let found = Found::File {
+                rel: &child,
+                size: meta.as_ref().map(|m| m.len()).unwrap_or(0),
+                modified_ms: meta
+                    .and_then(|m| m.modified().ok())
+                    .map(millis)
+                    .unwrap_or(0),
+            };
+            if visit(found) {
+                *kept += 1;
             }
         }
     }
+    false
 }
 
-/// Resolves a path the UI names to an existing editable file inside the project.
-pub fn resolve(project: &Path, rel: &str) -> Result<PathBuf, AppError> {
+pub(crate) fn millis(t: std::time::SystemTime) -> u64 {
+    t.duration_since(std::time::UNIX_EPOCH)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
+/// The canonical path of `rel` inside `project`, checked the same way for every feature: only
+/// normal components, nothing hidden, no symbolic link at any step, and inside the project. The
+/// path must exist. Callers add their own rules (file type, size, folder).
+pub(crate) fn safe_path(project: &Path, rel: &str) -> Result<PathBuf, AppError> {
     let bad = |m: &str| AppError::Invalid(format!("{rel}: {m}"));
     let rel_path = Path::new(rel);
     if rel.is_empty()
@@ -170,13 +247,9 @@ pub fn resolve(project: &Path, rel: &str) -> Result<PathBuf, AppError> {
         .components()
         .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
     {
-        return Err(bad("hidden files are not edited here"));
-    }
-    if !editable(rel_path) {
-        return Err(bad("this kind of file is not edited here"));
+        return Err(bad("hidden files are not opened here"));
     }
     let root = dunce::canonicalize(project).map_err(|_| bad("the project folder is missing"))?;
-    // Every step must be a real folder or the file itself, never a link.
     let mut walked = root.clone();
     for c in rel_path.components() {
         walked.push(c);
@@ -185,18 +258,28 @@ pub fn resolve(project: &Path, rel: &str) -> Result<PathBuf, AppError> {
             return Err(bad("links are not followed"));
         }
     }
-    let meta = std::fs::metadata(&walked)?;
+    let canon = dunce::canonicalize(&walked)?;
+    if !canon.starts_with(&root) {
+        return Err(bad("outside the project"));
+    }
+    Ok(canon)
+}
+
+/// Resolves a path the UI names to an existing editable file inside the project.
+pub fn resolve(project: &Path, rel: &str) -> Result<PathBuf, AppError> {
+    let bad = |m: &str| AppError::Invalid(format!("{rel}: {m}"));
+    if !editable(Path::new(rel)) {
+        return Err(bad("this kind of file is not edited here"));
+    }
+    let path = safe_path(project, rel)?;
+    let meta = std::fs::metadata(&path)?;
     if !meta.is_file() {
         return Err(bad("not a file"));
     }
     if meta.len() > MAX_FILE_BYTES {
         return Err(bad("larger than 2 MB"));
     }
-    let canon = dunce::canonicalize(&walked)?;
-    if !canon.starts_with(&root) {
-        return Err(bad("outside the project"));
-    }
-    Ok(canon)
+    Ok(path)
 }
 
 pub fn stamp_of(bytes: &[u8], path: &Path) -> Result<Stamp, AppError> {

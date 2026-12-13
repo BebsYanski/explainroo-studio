@@ -1,5 +1,6 @@
 //! Application services: file-system, database and process logic.
 
+pub mod assets;
 pub mod batch;
 pub mod create;
 pub mod dashboard;

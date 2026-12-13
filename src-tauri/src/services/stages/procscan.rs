@@ -63,9 +63,42 @@ pub fn matches_project(args: &[String], cwd: Option<&Path>, project: &Path) -> b
     cwd_hit || arg_hit
 }
 
+/// Parent pid from `/proc/<pid>/stat` (the field after the state).
+#[cfg(target_os = "linux")]
+fn parent_of(pid: u32) -> Option<u32> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    stat.rsplit(')')
+        .next()?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()
+}
+
+/// True when `pid` descends from `ancestor` (Studio itself): such a process was started by Studio,
+/// for example a read-only `explainroo history --json`, and is never "outside Studio".
+#[cfg(target_os = "linux")]
+fn descends_from(pid: u32, ancestor: u32, parent: &dyn Fn(u32) -> Option<u32>) -> bool {
+    let mut cur = pid;
+    for _ in 0..32 {
+        match parent(cur) {
+            Some(p) if p == ancestor => return true,
+            Some(p) if p > 1 && p != cur => cur = p,
+            _ => return false,
+        }
+    }
+    false
+}
+
 #[cfg(target_os = "linux")]
 pub fn scan(project: &Path, exclude_groups: &[u32]) -> ScanResult {
-    let own = std::process::id();
+    scan_from(project, exclude_groups, std::process::id())
+}
+
+/// `own` is the process whose descendants are Studio's (tests pass 0 to see their own children
+/// as outsiders).
+#[cfg(target_os = "linux")]
+fn scan_from(project: &Path, exclude_groups: &[u32], own: u32) -> ScanResult {
     let mut processes = Vec::new();
     for entry in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
         let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
@@ -102,6 +135,9 @@ pub fn scan(project: &Path, exclude_groups: &[u32]) -> ScanResult {
                 continue;
             }
         }
+        if own != 0 && descends_from(pid, own, &parent_of) {
+            continue;
+        }
         let cwd = std::fs::read_link(format!("/proc/{pid}/cwd")).ok();
         if matches_project(&args, cwd.as_deref(), project) {
             let command: String = crate::services::runner::output::redact(&args.join(" "))
@@ -128,6 +164,30 @@ pub fn scan(_project: &Path, _exclude_groups: &[u32]) -> ScanResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn processes_started_by_studio_are_never_outside_studio() {
+        let tree = |p: u32| match p {
+            10 => Some(5), // explainroo history, child of Studio (5)
+            11 => Some(10),
+            20 => Some(7), // a terminal's explainroo: shell 7, init 1
+            7 => Some(1),
+            _ => None,
+        };
+        assert!(descends_from(10, 5, &tree));
+        assert!(descends_from(11, 5, &tree));
+        assert!(!descends_from(20, 5, &tree));
+        assert!(!descends_from(99, 5, &tree));
+        // A real child of this test process.
+        let mut child = std::process::Command::new("sleep")
+            .arg("5")
+            .spawn()
+            .unwrap();
+        assert!(descends_from(child.id(), std::process::id(), &parent_of));
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
@@ -184,7 +244,7 @@ mod tests {
             .spawn()
             .unwrap();
         std::thread::sleep(std::time::Duration::from_millis(100));
-        let found = scan(&proj, &[]);
+        let found = scan_from(&proj, &[], 0);
         assert!(found.supported);
         assert!(
             found.processes.iter().any(|p| p.pid == child.id()),
@@ -193,7 +253,7 @@ mod tests {
         let other = t.path().join("other");
         std::fs::create_dir_all(&other).unwrap();
         assert!(
-            scan(&other, &[])
+            scan_from(&other, &[], 0)
                 .processes
                 .iter()
                 .all(|p| p.pid != child.id())
@@ -210,7 +270,14 @@ mod tests {
             .parse()
             .unwrap();
         assert!(
-            scan(&proj, &[pgid])
+            scan_from(&proj, &[pgid], 0)
+                .processes
+                .iter()
+                .all(|p| p.pid != child.id())
+        );
+        // Seen from Studio's side, its own child is never "outside Studio".
+        assert!(
+            scan(&proj, &[])
                 .processes
                 .iter()
                 .all(|p| p.pid != child.id())

@@ -11,7 +11,7 @@
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -238,6 +238,14 @@ function selftestPids() {
 
 const byText = (tag, text) => `//${tag}[normalize-space()=${JSON.stringify(text)}]`;
 const bodyText = (s) => s.js("return document.body.innerText;");
+
+/** Optional review screenshots (E2E_SHOTS=<folder>); failures always keep evidence. */
+async function shot(name) {
+  if (!process.env.E2E_SHOTS || !session) return;
+  const png = await wd("GET", session.p("/screenshot")).catch(() => null);
+  mkdirSync(process.env.E2E_SHOTS, { recursive: true });
+  if (png) writeFileSync(join(process.env.E2E_SHOTS, name + ".png"), Buffer.from(png, "base64"));
+}
 
 // ---------- tests ----------
 const results = [];
@@ -637,6 +645,88 @@ try {
     await cur.click(`//div[@role='dialog']//button[normalize-space()='Discard changes']`);
     await cur.waitFor(async () => (await editorText()).includes("Changed again outside"), "their version loaded");
     if (/mine/.test(await editorText())) throw new Error("discarded text is still shown");
+  });
+
+  // ----- asset browser (read-only) -----
+  const alpha = join(videos, "alpha");
+  const treeHash = (dir) => {
+    const h = createHash("sha256");
+    const walk = (d) => {
+      for (const n of readdirSync(d).sort()) {
+        const p = join(d, n);
+        const st = statSync(p);
+        h.update(p.slice(dir.length) + "|");
+        if (st.isDirectory()) walk(p);
+        else h.update(readFileSync(p));
+      }
+    };
+    walk(dir);
+    return h.digest("hex");
+  };
+  const tile = (label) => `button[aria-label='${label}']`;
+  const panelText = () => cur.text("aside[aria-label='Asset details']");
+  let assetsBefore;
+  await test("assets: states, lazy thumbnails cached in Studio's folder, filters", async () => {
+    const { execFileSync } = await import("node:child_process");
+    mkdirSync(join(alpha, "assets/brand"), { recursive: true });
+    const ff = (args) => execFileSync("ffmpeg", ["-v", "error", "-y", ...args]);
+    ff(["-f", "lavfi", "-i", "color=c=gray:s=1600x900", "-vf", "noise=alls=90:allf=t", "-frames:v", "1", join(alpha, "assets/brand/logo.png")]);
+    ff(["-f", "lavfi", "-i", "sine=d=1.5", join(alpha, "assets/tone.wav")]);
+    writeFileSync(join(alpha, "assets/clip.mp4"), readFileSync(fixtureMp4));
+    writeFileSync(join(alpha, "assets/spare.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+    writeFileSync(join(alpha, "scenes.js"), "export default {\n  a(s) { s.image('assets/brand/logo.png'); s.clip('clip.mp4'); s.sound('assets/tone.wav'); s.image('assets/missing.png'); },\n};\n");
+    assetsBefore = treeHash(alpha);
+    await cur.route("#/projects/1");
+    await cur.waitText("h1", /^alpha$/);
+    await cur.click(byText("button", "Assets"));
+    await cur.waitText("h1", /^Assets$/);
+    for (const label of ["assets/brand/logo.png, Referenced", "assets/clip.mp4, Referenced", "assets/tone.wav, Referenced", "assets/spare.png, No reference found", "assets/missing.png, Missing"]) {
+      await cur.find(tile(label));
+    }
+    await cur.waitFor(async () => /1 file is named in the project but not found/.test(await cur.text("[role='alert']")), "missing banner");
+    const thumbSrc = (label) => cur.js(`return document.querySelector("button[aria-label='${label}'] img")?.src ?? "";`);
+    await cur.waitFor(async () => (await thumbSrc("assets/brand/logo.png, Referenced")).startsWith("data:image/jpeg"), "image thumbnail", 15000);
+    await cur.waitFor(async () => (await thumbSrc("assets/clip.mp4, Referenced")).startsWith("data:image/jpeg"), "video thumbnail", 15000);
+    const cached = readdirSync(join(xdg.XDG_DATA_HOME, "com.yan.explainroostudio/cache/thumbnails"));
+    if (cached.length !== 2) throw new Error("expected two cached thumbnails, got " + cached.join(","));
+    await cur.waitFor(async () => /1600×900/.test(await cur.text(tile("assets/brand/logo.png, Referenced"))), "image dimensions");
+    await cur.waitFor(async () => /0:02/.test(await cur.text(tile("assets/tone.wav, Referenced"))), "audio duration");
+    await cur.click(`//div[@role='radiogroup']//button[starts-with(normalize-space(), 'Audio')]`);
+    await cur.waitFor(async () => (await cur.js("return document.querySelectorAll('ul[aria-label=Assets] > li').length")) === 1, "audio filter");
+    await cur.click(`//div[@role='radiogroup']//button[starts-with(normalize-space(), 'All')]`);
+    await cur.waitFor(async () => (await cur.js("return document.querySelectorAll('ul[aria-label=Assets] > li').length")) === 5, "all again");
+  });
+
+  await test("assets: image, audio and video preview through the loopback server", async () => {
+    await cur.click(tile("assets/brand/logo.png, Referenced"));
+    await cur.waitFor(async () => (await cur.js("return document.querySelector('aside img')?.naturalWidth ?? 0")) === 1600, "full image", 10000);
+    await cur.waitFor(async () => /PNG/.test(await panelText()) && /scenes\.js:2/.test(await panelText()), "image details");
+    await shot("assets-image-selected");
+    await cur.click(tile("assets/tone.wav, Referenced"));
+    await cur.waitFor(async () => {
+      const d = await cur.js("const a = document.querySelector('aside audio'); return a && a.readyState >= 1 ? a.duration : 0;");
+      return Math.abs(d - 1.5) < 0.2;
+    }, "audio loads in the player", 15000);
+    await cur.click(tile("assets/clip.mp4, Referenced"));
+    await cur.waitFor(async () => (await cur.js("const v = document.querySelector('aside video'); return v && v.readyState >= 1 ? v.videoWidth : 0;")) === 64, "video loads in the player", 15000);
+    await cur.click(tile("assets/missing.png, Missing"));
+    await cur.waitFor(async () => /there is no file at assets\/missing\.png/.test(await panelText()), "missing explained");
+    if (/\bOpen\b/.test(await panelText())) throw new Error("a missing file must not offer Open");
+    await shot("assets-missing-selected");
+  });
+
+  await test("assets: outside changes appear by themselves; the project is never modified", async () => {
+    if (treeHash(alpha) !== assetsBefore) throw new Error("browsing changed the project folder");
+    writeFileSync(join(alpha, "assets/new.png"), readFileSync(join(alpha, "assets/spare.png")));
+    await cur.find(tile("assets/new.png, No reference found"), 10000);
+    writeFileSync(join(alpha, "scenes.js"), readFileSync(join(alpha, "scenes.js"), "utf8").replace("s.image('assets/missing.png');", "s.image('new.png');"));
+    await cur.find(tile("assets/new.png, Referenced"), 10000);
+    await cur.waitFor(async () => !(await bodyText(cur)).includes("not found on disk"), "missing banner gone");
+    const after = treeHash(alpha);
+    rmSync(join(alpha, "assets/new.png"));
+    writeFileSync(join(alpha, "scenes.js"), readFileSync(join(alpha, "scenes.js"), "utf8").replace("s.image('new.png');", "s.image('assets/missing.png');"));
+    if (treeHash(alpha) !== assetsBefore) throw new Error("project differs from what the test itself wrote");
+    if (after === assetsBefore) throw new Error("sanity: the outside change should have changed the tree");
   });
 } catch (e) {
   results.push([false, "suite setup", e]);

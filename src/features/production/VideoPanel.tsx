@@ -2,12 +2,8 @@ import { useEffect, useState } from "react";
 import { ExternalLink, Film } from "lucide-react";
 import { Badge, Button, ErrorState, Segmented, Skeleton, useToast } from "../../components/ui";
 import { errorMessage, openVideo, videoPreview, type RunRecord, type VideoPreview } from "../../lib/api";
-import { formatDuration } from "../../lib/format";
+import { formatBytes, formatDuration } from "../../lib/format";
 import { RunStatusDot } from "../runs/labels";
-
-function formatBytes(n: number): string {
-  return n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
 
 /**
  * The rendered video: embedded player (served by Studio's loopback media server, because WebKitGTK

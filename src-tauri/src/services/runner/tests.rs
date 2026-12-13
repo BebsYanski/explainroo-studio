@@ -383,6 +383,21 @@ fn a_leftover_grandchild_holding_stdout_does_not_keep_the_run_open() {
         .into_iter()
         .find(|t| t.starts_with("pids:"))
         .unwrap();
+    // The leftover is still in the run's process group, which stays Studio's own: the scan for
+    // Explainroo running outside Studio must not mistake it for someone else's run.
+    let orphan = pids(&line)[0];
+    let stat = std::fs::read_to_string(format!("/proc/{orphan}/stat")).unwrap();
+    let pgid: u32 = stat
+        .rsplit(')')
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .nth(2)
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(f.runner.active_runs().unwrap().is_empty());
+    assert!(f.runner.own_groups().unwrap().contains(&pgid));
     for p in pids(&line) {
         unsafe { libc::kill(p as i32, libc::SIGKILL) };
     }

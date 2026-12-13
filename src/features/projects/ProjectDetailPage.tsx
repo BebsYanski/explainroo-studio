@@ -7,6 +7,7 @@ import {
   Code2,
   FileJson,
   FileText,
+  Images,
   FolderOpen,
   HardDrive,
   Info,
@@ -207,6 +208,9 @@ export default function ProjectDetailPage() {
         <div className="flex flex-wrap gap-2">
           <Button icon={<FileText size={15} />} disabled={!detail.available} onClick={() => navigate(`/projects/${id}/files`)}>
             Files
+          </Button>
+          <Button icon={<Images size={15} />} disabled={!detail.available} onClick={() => navigate(`/projects/${id}/assets`)}>
+            Assets
           </Button>
           <Button icon={<FolderOpen size={15} />} onClick={openFolder} disabled={!detail.available}>
             Open folder

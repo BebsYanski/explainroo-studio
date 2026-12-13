@@ -239,7 +239,13 @@ pub struct Runner {
     cfg: RunnerConfig,
     /// Active runs by project id: the per-project mutex.
     active: Mutex<HashMap<i64, Arc<Active>>>,
+    /// Process groups of runs that ended recently. A finished run's processes can take a moment to
+    /// exit; they are still Studio's own, not "Explainroo running outside Studio".
+    recent_groups: Mutex<std::collections::VecDeque<u32>>,
 }
+
+/// How many ended runs' process groups stay excluded from the external-process scan.
+const RECENT_GROUPS: usize = 32;
 
 impl Runner {
     /// Creates the runner and marks runs left over from a previous session as interrupted.
@@ -254,6 +260,7 @@ impl Runner {
             observer,
             cfg,
             active: Mutex::new(HashMap::new()),
+            recent_groups: Mutex::new(std::collections::VecDeque::new()),
         }))
     }
 
@@ -271,9 +278,14 @@ impl Runner {
             .cloned())
     }
 
-    /// Process groups of Studio's active runs (excluded from the external-process scan).
-    pub fn active_groups(&self) -> Result<Vec<u32>, AppError> {
-        Ok(self.lock_active()?.values().map(|a| a.pid).collect())
+    /// Process groups Studio started: active runs and the most recently ended ones (excluded from
+    /// the external-process scan).
+    pub fn own_groups(&self) -> Result<Vec<u32>, AppError> {
+        let mut groups: Vec<u32> = self.lock_active()?.values().map(|a| a.pid).collect();
+        if let Ok(recent) = self.recent_groups.lock() {
+            groups.extend(recent.iter().copied());
+        }
+        Ok(groups)
     }
 
     /// The active run of a project, if any.
@@ -588,6 +600,12 @@ impl Runner {
                 .is_some_and(|a| a.record.id == act.record.id)
         {
             active.remove(&act.record.project_id);
+        }
+        if let Ok(mut recent) = self.recent_groups.lock() {
+            recent.push_back(act.pid);
+            while recent.len() > RECENT_GROUPS {
+                recent.pop_front();
+            }
         }
         act.finished.store(true, Ordering::SeqCst);
         self.observer.on_state(&final_record);

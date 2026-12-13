@@ -28,7 +28,7 @@ Last updated: 2026-12-10, M5.5 automatic mode. Governing brief: `CLAUDE.md` (rep
 | M5.4 Render and Verify (Completed status) | Done (0.10.0) | see below |
 | M5.5 Automatic mode | Done (0.11.0) | see below |
 | D.1 File workspace (editor, backups, outside changes) | Done (0.12.0) | see below |
-| D.2 Asset browser | Next | roadmap |
+| D.2 Asset browser (read-only) | Done (0.13.0) | see below |
 
 ## Takeover audit (2026-12-03)
 **Implemented and working:** Tauri 2 + React 19 + TS + Vite 8 + Tailwind 4; Rust-owned SQLite (rusqlite, WAL, `user_version` migrations, schema v2); settings allowlist; read-only scanner (no symlinks, depth 8, caps, skip lists); import with canonical paths and `ON CONFLICT DO NOTHING`; detail page; display-name rename, archive flag, note; `missing` flag; native folder pickers in Rust (UI never supplies paths to register).
@@ -130,8 +130,14 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
 - Real checks: upgrade rehearsal on a copy of the owner's database (5 to 6): 7 projects kept, pre-upgrade backup written, the original unchanged.
 - Tests: Rust 135, frontend 108, E2E 25/25 (edit and save with backup; clean reload after an outside change; conflict blocks the save and "Load their version" recovers).
 
+## D.2 Asset browser (2026-12-13)
+- Shared walker and path checks extracted from the file workspace (`files::walk_tree`, `files::safe_path`); `services/assets.rs` (listing, signature, details), `assets/refs.rs` (reference analysis), `assets/thumbs.rs` (thumbnail cache), Assets page.
+- Real checks: reference analysis run read-only over all 21 real projects with an `assets/` folder; every project byte-identical afterwards. It found a false "referenced" (a folder constant in presenter.js), fixed by following constants and treating folder strings in code as prefixes. Scratch project from `explainroo init`: empty assets folder handled.
+- The development disk was full (100%) during this cycle; Studio's own debug build cache (49 GB, regenerable) was removed. Nothing else was deleted.
+- Tests: Rust 149, frontend 121, E2E 28/28.
+
 ## Next step
-Phase D.2: the asset browser (images, audio, video, sizes and formats, missing-asset hints, open externally). Never deletes assets.
+Owner decision on the recommendations in PRODUCT_ROADMAP (Content Security Policy first), then Phase F (providers and credentials).
 
 ## History (pre-takeover verification notes)
 

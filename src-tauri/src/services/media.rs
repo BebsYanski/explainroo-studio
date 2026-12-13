@@ -66,6 +66,82 @@ pub fn parse_ffprobe(json: &str) -> Option<MediaInfo> {
 }
 
 pub fn ffprobe(ffprobe: &Path, file: &Path) -> Result<MediaInfo, String> {
+    let out = ffprobe_json(ffprobe, file)?;
+    parse_ffprobe(&out.stdout).ok_or_else(|| unreadable(&out.stderr))
+}
+
+/// Facts for any audio or video file (the asset browser). Duration may be unknown (still images
+/// in a container, some streams); `format` is ffprobe's long format name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnyMediaInfo {
+    pub duration_seconds: Option<f64>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub video_codec: Option<String>,
+    pub audio_codec: Option<String>,
+}
+
+pub fn parse_ffprobe_any(json: &str) -> Option<(AnyMediaInfo, Option<String>)> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let streams = v.get("streams")?.as_array()?;
+    if streams.is_empty() {
+        return None;
+    }
+    // Cover art in audio files is a "video" stream with attached_pic; it is not a video.
+    let video = streams.iter().find(|s| {
+        s.get("codec_type").and_then(|t| t.as_str()) == Some("video")
+            && s.pointer("/disposition/attached_pic")
+                .and_then(|x| x.as_u64())
+                != Some(1)
+    });
+    let audio = streams
+        .iter()
+        .find(|s| s.get("codec_type").and_then(|t| t.as_str()) == Some("audio"));
+    let num = |s: Option<&serde_json::Value>, k: &str| {
+        s.and_then(|s| s.get(k))
+            .and_then(|x| x.as_u64())
+            .and_then(|x| u32::try_from(x).ok())
+    };
+    let name = |s: Option<&serde_json::Value>| {
+        s.and_then(|s| s.get("codec_name"))
+            .and_then(|x| x.as_str())
+            .map(str::to_string)
+    };
+    let info = AnyMediaInfo {
+        duration_seconds: v
+            .pointer("/format/duration")
+            .and_then(|d| d.as_str())
+            .and_then(|d| d.parse::<f64>().ok())
+            .filter(|d| d.is_finite() && *d >= 0.0),
+        width: num(video, "width"),
+        height: num(video, "height"),
+        video_codec: name(video),
+        audio_codec: name(audio),
+    };
+    let format = v
+        .pointer("/format/format_long_name")
+        .and_then(|f| f.as_str())
+        .map(str::to_string);
+    Some((info, format))
+}
+
+pub fn ffprobe_any(ffprobe: &Path, file: &Path) -> Result<(AnyMediaInfo, Option<String>), String> {
+    let out = ffprobe_json(ffprobe, file)?;
+    parse_ffprobe_any(&out.stdout).ok_or_else(|| unreadable(&out.stderr))
+}
+
+fn unreadable(stderr: &str) -> String {
+    format!(
+        "ffprobe could not read the file{}",
+        if stderr.trim().is_empty() {
+            String::new()
+        } else {
+            format!(": {}", stderr.trim())
+        }
+    )
+}
+
+fn ffprobe_json(ffprobe: &Path, file: &Path) -> Result<probe::ProbeOutput, String> {
     let file_text = file.to_str().ok_or("path is not valid UTF-8")?;
     let out = probe::run(&Probe {
         program: ffprobe,
@@ -87,16 +163,7 @@ pub fn ffprobe(ffprobe: &Path, file: &Path) -> Result<MediaInfo, String> {
     if out.timed_out {
         return Err("ffprobe did not finish".into());
     }
-    parse_ffprobe(&out.stdout).ok_or_else(|| {
-        format!(
-            "ffprobe could not read the file{}",
-            if out.stderr.trim().is_empty() {
-                String::new()
-            } else {
-                format!(": {}", out.stderr.trim())
-            }
-        )
-    })
+    Ok(out)
 }
 
 #[cfg(test)]

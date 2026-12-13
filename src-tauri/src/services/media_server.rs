@@ -86,6 +86,36 @@ fn start() -> Result<Running, String> {
     Ok(Running { port, files })
 }
 
+/// Media type by extension (the file was validated before it was registered).
+pub fn content_type(path: &Path) -> &'static str {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    match ext.as_str() {
+        "mp4" | "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        "m4a" | "aac" => "audio/mp4",
+        "flac" => "audio/flac",
+        "ogg" => "audio/ogg",
+        "opus" => "audio/ogg",
+        _ => "application/octet-stream",
+    }
+}
+
 fn plain(code: u16, text: &str) -> Response<std::io::Cursor<Vec<u8>>> {
     Response::from_string(text).with_status_code(StatusCode(code))
 }
@@ -167,13 +197,12 @@ fn handle(request: Request, files: &Mutex<HashMap<String, PathBuf>>, port: u16) 
         return;
     }
     let mut headers = vec![
+        header("Content-Type", content_type(&path)),
+        header("X-Content-Type-Options", "nosniff"),
+        // An SVG opened on its own must not run scripts or load anything.
         header(
-            "Content-Type",
-            if path.extension().is_some_and(|e| e == "mp4") {
-                "video/mp4"
-            } else {
-                "application/octet-stream"
-            },
+            "Content-Security-Policy",
+            "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox",
         ),
         header("Accept-Ranges", "bytes"),
         header("Cache-Control", "no-store"),

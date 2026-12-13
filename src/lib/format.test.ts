@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseName, formatDuration, parseDbTime, relativeTime } from "./format";
+import { baseName, formatBytes, formatClock, formatDuration, parseDbTime, relativeTime } from "./format";
 
 describe("format", () => {
   it("reads SQLite UTC timestamps", () => {
@@ -28,5 +28,14 @@ describe("format", () => {
     expect(formatDuration(125_000)).toBe("2 min 5 s");
     expect(formatDuration(3_780_000)).toBe("1 h 3 min");
     expect(formatDuration(null)).toBe("–");
+  });
+});
+
+describe("formatBytes and formatClock", () => {
+  it("formats sizes", () => {
+    expect([formatBytes(10), formatBytes(5 * 1024), formatBytes(3.45 * 1024 * 1024), formatBytes(2 * 1024 ** 3), formatBytes(null)]).toEqual(["1 KB", "5 KB", "3.5 MB", "2.0 GB", ""]);
+  });
+  it("formats media length", () => {
+    expect([formatClock(7.4), formatClock(125), formatClock(3723), formatClock(null), formatClock(-1)]).toEqual(["0:07", "2:05", "1:02:03", "", ""]);
   });
 });

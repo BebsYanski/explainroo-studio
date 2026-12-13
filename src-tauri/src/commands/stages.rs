@@ -37,7 +37,10 @@ pub struct StagesView {
     pub stages: Vec<StageRow>,
 }
 
-async fn env_report(db: &Db, cache: &EnvironmentCache) -> Result<EnvironmentReport, AppError> {
+pub(crate) async fn env_report(
+    db: &Db,
+    cache: &EnvironmentCache,
+) -> Result<EnvironmentReport, AppError> {
     let settings = db.all_settings()?;
     let cache = cache.clone();
     tauri::async_runtime::spawn_blocking(move || cache.get_or_build(&settings, false))
@@ -112,7 +115,7 @@ pub(super) async fn prepare(
     command.extend(args.iter().cloned());
     let external = {
         let dir = project_dir.clone();
-        let groups = runner.active_groups()?;
+        let groups = runner.own_groups()?;
         tauri::async_runtime::spawn_blocking(move || procscan::scan(&dir, &groups))
             .await
             .map_err(|e| AppError::Invalid(format!("process scan failed: {e}")))?

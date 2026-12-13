@@ -507,3 +507,62 @@ export const saveProjectFile = (projectId: number, relPath: string, text: string
 export const listFileBackups = (projectId: number, relPath: string) => invoke<BackupEntry[]>("list_file_backups", { projectId, relPath });
 export const restoreFileBackup = (projectId: number, backupId: number, expected: string) =>
   invoke<SaveOutcome>("restore_file_backup", { projectId, backupId, expected });
+
+// ---- Phase D.2: assets (read-only) ----
+export type AssetKind = "image" | "audio" | "video" | "font" | "other";
+export interface RefSite {
+  file: string;
+  line: number;
+}
+export interface DynamicRef {
+  file: string;
+  line: number;
+  pattern: string;
+  scope: string | null;
+}
+export type AssetUsage =
+  | { state: "referenced"; sites: RefSite[]; viaFolder: string | null }
+  | { state: "unknown"; builtBy: DynamicRef[] }
+  | { state: "noReferenceFound" };
+export interface AssetEntry {
+  relPath: string;
+  kind: AssetKind;
+  ext: string;
+  size: number;
+  modifiedMs: number;
+  link: boolean;
+  usage: AssetUsage;
+}
+export interface MissingAsset {
+  relPath: string;
+  kind: AssetKind;
+  sites: RefSite[];
+}
+export interface AssetListing {
+  hasAssetsDir: boolean;
+  entries: AssetEntry[];
+  missing: MissingAsset[];
+  sources: string[];
+  dynamic: DynamicRef[];
+  truncated: boolean;
+  signature: string;
+}
+export interface AssetDetails {
+  relPath: string;
+  size: number;
+  modifiedMs: number;
+  format: string | null;
+  width: number | null;
+  height: number | null;
+  durationSeconds: number | null;
+  videoCodec: string | null;
+  audioCodec: string | null;
+  note: string | null;
+}
+export const listProjectAssets = (projectId: number) => invoke<AssetListing>("list_project_assets", { projectId });
+export const projectAssetsSignature = (projectId: number) => invoke<string>("project_assets_signature", { projectId });
+export const assetDetails = (projectId: number, relPath: string) => invoke<AssetDetails>("asset_details", { projectId, relPath });
+export const assetThumbnail = (projectId: number, relPath: string) => invoke<string | null>("asset_thumbnail", { projectId, relPath });
+export const assetMediaUrl = (projectId: number, relPath: string) => invoke<string>("asset_media_url", { projectId, relPath });
+export const openAsset = (projectId: number, relPath: string) => invoke<void>("open_asset", { projectId, relPath });
+export const revealAsset = (projectId: number, relPath: string) => invoke<void>("reveal_asset", { projectId, relPath });

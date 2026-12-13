@@ -4,7 +4,22 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.12.0 (not a published release)._
+_Local build 0.13.0 (not a published release)._
+
+### Added (0.13.0)
+- **Assets** page for each project (the **Assets** button on the project page): every file in `assets/` as a grid with thumbnails, size and format, image dimensions, and audio/video duration.
+- Click an asset for a full preview (image, audio player, video player), its details (format, dimensions, duration, codecs, modified time), where it is used (`scenes.js:12`, linking to the Files page), **Open** in its default app and **Show in folder**.
+- Each asset shows what Studio can establish: **Referenced**, **Missing** (named in the project but not on disk; listed at the top), **Can't tell** (a path built while rendering could name it), or **No reference found**.
+- Filter by type, status and folder, search, and sort by name, size, date, type or status. Large libraries load in pages, and thumbnails only when they scroll into view.
+- Changes made outside Studio (new, changed or removed files, edited `scenes.js`) appear by themselves within a few seconds.
+
+### Fixed (0.13.0)
+- Starting a stage right after another one finished could be refused with "Explainroo is already working on this project outside Studio", because the earlier run's process was still exiting. A short read-only Explainroo command that Studio itself runs (such as reading the project's history for spend) could cause the same refusal. Studio now treats every process it started, and the process groups of its recently finished runs, as its own. (Found by the end-to-end tests; it could also halt an automatic run.)
+
+### Security (0.13.0)
+- The asset browser is read-only: it never changes, renames, moves or deletes project files and never rewrites references. Thumbnails are cached in Studio's own data folder (`cache/thumbnails`, pruned above 200 MB). Symbolic links are listed but not followed.
+
+_Local build 0.12.0:_
 
 ### Added (0.12.0)
 - **Files** page for each project (the **Files** button on the project page). It lists the project's text files (`script.md`, `scenes.js`, `video.json`, `post.json` first) and opens them in an editor with syntax highlighting for Markdown, JavaScript and JSON.

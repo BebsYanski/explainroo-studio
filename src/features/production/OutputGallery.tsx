@@ -3,12 +3,7 @@ import { ExternalLink, ImageOff } from "lucide-react";
 import { Button, Dialog, ErrorState, Skeleton, useToast } from "../../components/ui";
 import { errorMessage, listStageImages, openOutputImage, readOutputImage, type OutputImage } from "../../lib/api";
 import { cn } from "../../lib/cn";
-
-function formatBytes(n: number | null): string {
-  if (n == null) return "";
-  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}
+import { formatBytes } from "../../lib/format";
 
 /** Loads one image through Rust (as a data URL); the webview never reads files itself. */
 function useImage(projectId: number, relPath: string, version: string) {

@@ -40,6 +40,10 @@ pub fn run() {
                 root: dir.join("backups").join("files"),
             });
             app.manage(services::media_server::MediaServer::default());
+            app.manage(Arc::new(services::assets::thumbs::Thumbs::new(
+                dir.join("cache").join("thumbnails"),
+            )));
+            app.manage(Arc::new(services::assets::DetailsCache::default()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -97,7 +101,14 @@ pub fn run() {
             commands::files::project_file_stamp,
             commands::files::save_project_file,
             commands::files::list_file_backups,
-            commands::files::restore_file_backup
+            commands::files::restore_file_backup,
+            commands::assets::list_project_assets,
+            commands::assets::project_assets_signature,
+            commands::assets::asset_details,
+            commands::assets::asset_thumbnail,
+            commands::assets::asset_media_url,
+            commands::assets::open_asset,
+            commands::assets::reveal_asset
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

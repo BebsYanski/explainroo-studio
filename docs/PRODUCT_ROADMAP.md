@@ -34,7 +34,12 @@ Legend: **Done** · **Next** · Planned · Proposed (needs owner decision) · Id
 **M5.1 Estimate + Voice (done, 0.7.0)** · **M5.2 Check (done, 0.8.0)** · **M5.3 Sheet + Stills (done, 0.9.0)** · **M5.4 Render + Verify (done, 0.10.0; S4 resolved with a loopback media server)** · **M5.5 Automatic mode (done, 0.11.0; S3 resolved)** (section 4.10). Production status on dashboard and cards becomes real here, reconciled with `history --json` so manual renders count.
 
 ## Phase D: Files and assets
-**D.1 File workspace (done, 0.12.0):** file list and editor with backup-before-save, restore, external-modification detection, atomic write, JSON validation; CodeMirror 6 lazy-loaded (see ARCHITECTURE, D.1 addendum). **D.2 next:** asset grid with previews, ffprobe metadata, missing-asset hints. Duplicate project (ARCHITECTURE section 5).
+**D.1 File workspace (done, 0.12.0):** file list and editor with backup-before-save, restore, external-modification detection, atomic write, JSON validation; CodeMirror 6 lazy-loaded (see ARCHITECTURE, D.1 addendum). **D.2 Asset browser (done, 0.13.0):** read-only grid with thumbnails (cached in Studio's folder), image/audio/video previews, metadata, filters and sorting, reference states (referenced, missing, can't tell, no reference found), outside-change refresh, open and show in folder. Still open: duplicate project (ARCHITECTURE section 5).
+
+**Proposed next (owner decision):**
+- *Set a Content Security Policy* (essential, small): the app runs with `csp: null`; a policy limited to the app, data: images and the loopback media server reduces the impact of any injected content. Needs one E2E pass. Recommended before the provider work in Phase F, which brings API keys into the app.
+- *Asset usage per scene* (useful, medium): show which scene uses each asset by mapping reference lines to the scene functions in scenes.js.
+- *Font preview* (nice to have, small): render a sample line with the font file.
 
 ## Phase E: Video review
 Embedded player and metadata are done (M5.4, loopback media server). Remaining: production history view per project, review notes.
@@ -48,7 +53,7 @@ Embedded player and metadata are done (M5.4, loopback media server). Remaining: 
 Declarative manifest (metadata, version range, capabilities, permissions, config schema), installed per user, disabled until explicitly trusted. No arbitrary executable code in v1.
 
 ## Phase H: Polish
-Accessibility pass, onboarding (first-run: locate Explainroo, add scan folder), performance, CSP tightening with E2E verification.
+Accessibility pass, onboarding (first-run: locate Explainroo, add scan folder), performance, Content Security Policy (currently none) with E2E verification; see Phase D notes.
 
 ## Phase I: Delivery
 Linux `.deb` + AppImage (built locally now), Windows NSIS/MSI and macOS DMG via `release.yml`, installation guides per OS, signing/notarisation investigation, GitHub releases with checksums.

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ChevronLeft, FileCode2, FileJson, FileText, History, RotateCcw, Save, Undo2 } from "lucide-react";
 import { Badge, Button, ConfirmDialog, ErrorState, Skeleton, useToast } from "../../components/ui";
 import {
@@ -37,6 +37,8 @@ type Pending = { kind: "switch"; to: string } | { kind: "overwrite" } | { kind: 
 
 export default function FilesPage() {
   const id = Number(useParams().id);
+  const [params] = useSearchParams();
+  const wanted = params.get("file");
   const { push } = useToast();
   const [name, setName] = useState("");
   const [files, setFiles] = useState<FileEntry[] | null>(null);
@@ -61,12 +63,14 @@ export default function FilesPage() {
     listProjectFiles(id)
       .then((f) => {
         setFiles(f);
-        setCurrent((c) => c ?? f[0]?.relPath ?? null);
+        setCurrent((c) => c ?? f.find((x) => x.relPath === wanted)?.relPath ?? f[0]?.relPath ?? null);
       })
       .catch((e) => setListError(errorMessage(e)));
     getActiveRuns()
       .then((r) => setRunActive(r.some((x) => x.projectId === id)))
       .catch(() => {});
+    // `wanted` (?file=) only picks the first file shown; it does not reload the list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   const load = useCallback(
