@@ -14,7 +14,12 @@ fn snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
         for e in es {
             let p = e.path();
             let ft = e.file_type().unwrap();
-            let rel = p.strip_prefix(root).unwrap().display().to_string();
+            let rel = p
+                .strip_prefix(root)
+                .unwrap()
+                .display()
+                .to_string()
+                .replace('\\', "/");
             if ft.is_symlink() {
                 out.push((
                     rel,
