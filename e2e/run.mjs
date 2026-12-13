@@ -603,6 +603,41 @@ try {
     await cur.waitFor(async () => /Studio was closed before this run ended/.test(await panel()), "closed by restart");
     if (/Continue anyway|Run Check again/.test(await panel())) throw new Error("must not be resumable");
   });
+
+  // ----- file workspace -----
+  const scriptPath = join(videos, "alpha", "script.md");
+  const editorText = () => cur.js("return document.querySelector('.cm-content')?.textContent ?? '';");
+  await test("files: edit and save script.md; the previous version is backed up", async () => {
+    await cur.route("#/projects/1");
+    await cur.waitText("h1", /^alpha$/);
+    await cur.click(byText("button", "Files"));
+    await cur.waitText("h1", /^Files$/);
+    await cur.waitFor(async () => /script\.md/.test(await cur.text("nav[aria-label='Project files']")), "file list");
+    const before = readFileSync(scriptPath, "utf8");
+    await cur.waitFor(async () => (await editorText()).includes(before.split("\n")[0]), "script.md in the editor");
+    await cur.type(".cm-content", "Edited in Studio ");
+    await cur.waitFor(async () => /Unsaved changes/.test(await bodyText(cur)), "unsaved indicator");
+    await cur.click(`//section[@aria-label='Editor']//button[normalize-space()='Save']`);
+    await cur.waitFor(async () => readFileSync(scriptPath, "utf8").includes("Edited in Studio"), "file saved on disk");
+    const root = join(xdg.XDG_DATA_HOME, "com.yan.explainroostudio/backups/files/1");
+    const copies = readdirSync(root).map((d) => join(root, d, "script.md")).filter(existsSync);
+    if (copies.length !== 1 || readFileSync(copies[0], "utf8") !== before) throw new Error("expected one backup holding the previous text");
+    await cur.click(byText("button", "Backups"));
+    await cur.waitFor(async () => /before a save/.test(await bodyText(cur)), "backup listed");
+  });
+
+  await test("files: an outside change reloads a clean file and blocks saving over unsaved edits", async () => {
+    writeFileSync(scriptPath, "# Changed in another editor\n");
+    await cur.waitFor(async () => (await editorText()).includes("Changed in another editor"), "clean file reloaded", 10000);
+    await cur.type(".cm-content", "mine ");
+    writeFileSync(scriptPath, "# Changed again outside\n");
+    await cur.waitFor(async () => /changed outside Studio/.test(await cur.text("[role='alert']")), "conflict shown", 10000);
+    if (readFileSync(scriptPath, "utf8") !== "# Changed again outside\n") throw new Error("the outside change was overwritten");
+    await cur.click(byText("button", "Load their version"));
+    await cur.click(`//div[@role='dialog']//button[normalize-space()='Discard changes']`);
+    await cur.waitFor(async () => (await editorText()).includes("Changed again outside"), "their version loaded");
+    if (/mine/.test(await editorText())) throw new Error("discarded text is still shown");
+  });
 } catch (e) {
   results.push([false, "suite setup", e]);
   console.log("  FAIL suite setup: " + e.message + (driverErr ? "\n" + driverErr.slice(-2000) : ""));

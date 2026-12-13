@@ -4,6 +4,7 @@ pub mod batches;
 pub mod create;
 pub mod dashboard;
 pub mod environment;
+pub mod files;
 pub mod projects;
 pub mod runs;
 pub mod settings;

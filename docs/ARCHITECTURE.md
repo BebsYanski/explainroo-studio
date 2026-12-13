@@ -310,7 +310,7 @@ src/
     projects/   ProjectsPage ProjectDetail ImportDialog NewProjectDialog
     production/ ProductionPage StageCard StageTimeline ModeToggle RunConfirmDialog
     console/    ConsolePanel useRunStream
-    files/      FileTree EditorPane (textarea first, Monaco lazy later) BackupList
+    files/      FilesPage, CodeEditor (CodeMirror 6, lazy; see the D.1 addendum)
     assets/     AssetGrid AssetViewer
     preview/    VideoPlayer OutputInfo
     settings/   SettingsPage DiagnosticsPage
@@ -531,3 +531,10 @@ Q7 Automatic mode runs only the stages you tick, in the fixed order, stops at th
 - **Migration 5:** `batches` (plus a `reason` column) and `batch_decisions`. Deviation from 6.1: `batch_decisions.run_id` may be NULL, because a stage can be refused before it has a run. Runs carry `mode = 'automatic'` and `batch_id`.
 - **Spike S3 resolved:** cancelling a real Render with 19 Chrome/ffmpeg processes running took 0.7 s (Explainroo exit code 130) and left none.
 - **CI (owner decision):** macOS runs on `macos-26-intel` and does not block. A real macOS failure is therefore not visible in the overall result; read that job separately.
+
+## Addendum: D.1 file workspace (2026-12-13)
+
+- **Editor: CodeMirror 6, not Monaco.** This departs from section 4 and the brief. Reasons: Monaco ships its own web workers and expects a URL-served worker setup that conflicts with the strict CSP; it adds about 3 MB, against about 210 kB gzipped for CodeMirror with the three languages used here; and Studio needs editing with highlighting, not an IDE. CodeMirror is themed from the app's own colour tokens, so it follows the light and dark themes. It is loaded with `React.lazy` only when the Files page opens (a separate chunk). Swapping to Monaco later would touch only `features/files/CodeEditor.tsx`.
+- **Change detection uses a sha256 of the content**, not mtime and size as section 10 planned: mtime is coarse on some file systems and editors may restore it. The editor keeps the hash it loaded; saving sends it back, and the backend refuses with `conflict` if the file on disk hashes differently. The page polls the hash every 3 s, reloads a clean file, and shows the conflict for a dirty one.
+- **Save** (`services/files.rs`): resolve the path (normal components only, no hidden parts, no symlinks at any step, canonical path inside the project) → compare the hash → validate JSON → keep the file's line endings → if the text is unchanged, do nothing → copy the current file to `<app data>/backups/files/<project>/<timestamp>/<path>` and record it (migration 6, `file_backups`, reason `save` or `restore`) → write a temp file next to the target and rename it. Backups live in Studio's data folder, never in the project. Restore backs up the current file first and only reads backups under that folder that belong to the same project.
+- **Scope:** text files up to 2 MB, at most 500 files, four levels deep; `build`, `out`, `history`, `assets` and `node_modules` are skipped (assets get their own browser). "Save as" from section 10 is not provided; the backup list covers the same need.

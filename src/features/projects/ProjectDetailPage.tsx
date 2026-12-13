@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   Archive,
   ArchiveRestore,
   ChevronLeft,
   Code2,
   FileJson,
+  FileText,
   FolderOpen,
   HardDrive,
   Info,
@@ -62,6 +63,7 @@ export default function ProjectDetailPage() {
   const { id: idParam } = useParams();
   const id = Number(idParam);
   const { push } = useToast();
+  const navigate = useNavigate();
   const load = useCallback(() => getProjectDetail(id), [id]);
   const { data, error, loading, reload, setData } = useAsync(load);
   const [editing, setEditing] = useState(false);
@@ -203,6 +205,9 @@ export default function ProjectDetailPage() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button icon={<FileText size={15} />} disabled={!detail.available} onClick={() => navigate(`/projects/${id}/files`)}>
+            Files
+          </Button>
           <Button icon={<FolderOpen size={15} />} onClick={openFolder} disabled={!detail.available}>
             Open folder
           </Button>

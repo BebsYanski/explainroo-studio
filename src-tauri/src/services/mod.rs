@@ -4,6 +4,7 @@ pub mod batch;
 pub mod create;
 pub mod dashboard;
 pub mod environment;
+pub mod files;
 pub mod media;
 pub mod media_server;
 pub mod outputs;

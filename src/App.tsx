@@ -6,6 +6,7 @@ import DashboardPage from "./features/dashboard/DashboardPage";
 import ProjectsPage from "./features/projects/ProjectsPage";
 import ProjectDetailPage from "./features/projects/ProjectDetailPage";
 import SettingsPage from "./features/settings/SettingsPage";
+import FilesPage from "./features/files/FilesPage";
 import DiagnosticsPage from "./features/diagnostics/DiagnosticsPage";
 import AboutPage from "./features/settings/AboutPage";
 
@@ -19,6 +20,7 @@ export default function App() {
               <Route index element={<DashboardPage />} />
               <Route path="projects" element={<ProjectsPage />} />
               <Route path="projects/:id" element={<ProjectDetailPage />} />
+              <Route path="projects/:id/files" element={<FilesPage />} />
               <Route path="diagnostics" element={<DiagnosticsPage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="about" element={<AboutPage />} />

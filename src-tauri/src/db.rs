@@ -108,6 +108,16 @@ const MIGRATIONS: &[&str] = &[
         decided_at TEXT NOT NULL
     );
     CREATE INDEX idx_runs_batch ON runs(batch_id);",
+    // Migration 6: backups made before Studio changes a project file (ARCHITECTURE 6.1, 10).
+    "CREATE TABLE file_backups (
+        id          INTEGER PRIMARY KEY,
+        project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        rel_path    TEXT NOT NULL,
+        backup_path TEXT NOT NULL,
+        reason      TEXT NOT NULL CHECK (reason IN ('save','restore')),
+        created_at  TEXT NOT NULL
+    );
+    CREATE INDEX idx_file_backups_file ON file_backups(project_id, rel_path, id DESC);",
 ];
 
 /// Only these settings may be written from the UI.

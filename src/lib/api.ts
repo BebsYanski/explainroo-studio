@@ -472,3 +472,38 @@ export const cancelBatch = (batchId: string) => invoke<void>("cancel_batch", { b
 export function onBatchState(cb: (b: BatchView) => void): () => void {
   return subscribe<BatchView>("batch-state", cb);
 }
+
+// ---- Phase D: project files ----
+export interface FileStamp {
+  sha256: string;
+  size: number;
+  modifiedMs: number;
+}
+export interface FileEntry {
+  relPath: string;
+  size: number;
+  language: string;
+  main: boolean;
+}
+export interface FileContent {
+  relPath: string;
+  text: string;
+  stamp: FileStamp;
+  language: string;
+}
+export type SaveOutcome = { kind: "saved"; stamp: FileStamp; backupId: number | null } | { kind: "conflict"; current: FileStamp };
+export interface BackupEntry {
+  id: number;
+  relPath: string;
+  reason: "save" | "restore";
+  createdAt: string;
+  size: number | null;
+}
+export const listProjectFiles = (projectId: number) => invoke<FileEntry[]>("list_project_files", { projectId });
+export const readProjectFile = (projectId: number, relPath: string) => invoke<FileContent>("read_project_file", { projectId, relPath });
+export const projectFileStamp = (projectId: number, relPath: string) => invoke<FileStamp>("project_file_stamp", { projectId, relPath });
+export const saveProjectFile = (projectId: number, relPath: string, text: string, expected: string) =>
+  invoke<SaveOutcome>("save_project_file", { projectId, relPath, text, expected });
+export const listFileBackups = (projectId: number, relPath: string) => invoke<BackupEntry[]>("list_file_backups", { projectId, relPath });
+export const restoreFileBackup = (projectId: number, backupId: number, expected: string) =>
+  invoke<SaveOutcome>("restore_file_backup", { projectId, backupId, expected });

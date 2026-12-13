@@ -34,7 +34,7 @@ Legend: **Done** · **Next** · Planned · Proposed (needs owner decision) · Id
 **M5.1 Estimate + Voice (done, 0.7.0)** · **M5.2 Check (done, 0.8.0)** · **M5.3 Sheet + Stills (done, 0.9.0)** · **M5.4 Render + Verify (done, 0.10.0; S4 resolved with a loopback media server)** · **M5.5 Automatic mode (done, 0.11.0; S3 resolved)** (section 4.10). Production status on dashboard and cards becomes real here, reconciled with `history --json` so manual renders count.
 
 ## Phase D: Files and assets
-File browser + editor with backup-before-save, external-modification detection, atomic write, JSON validation; Monaco lazy-loaded. Asset grid with previews, ffprobe metadata, missing-asset hints. Duplicate project (ARCHITECTURE section 5).
+**D.1 File workspace (done, 0.12.0):** file list and editor with backup-before-save, restore, external-modification detection, atomic write, JSON validation; CodeMirror 6 lazy-loaded (see ARCHITECTURE, D.1 addendum). **D.2 next:** asset grid with previews, ffprobe metadata, missing-asset hints. Duplicate project (ARCHITECTURE section 5).
 
 ## Phase E: Video review
 Embedded player and metadata are done (M5.4, loopback media server). Remaining: production history view per project, review notes.

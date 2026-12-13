@@ -4,7 +4,18 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.11.0 (not a published release)._
+_Local build 0.12.0 (not a published release)._
+
+### Added (0.12.0)
+- **Files** page for each project (the **Files** button on the project page). It lists the project's text files (`script.md`, `scenes.js`, `video.json`, `post.json` first) and opens them in an editor with syntax highlighting for Markdown, JavaScript and JSON.
+- Save with the button or Ctrl+S. Studio backs up the previous version before every save, and the **Backups** list restores any of them (the version being replaced is backed up too).
+- Studio notices changes made outside it (VS Code, Explainroo, git). A file with no unsaved edits reloads by itself. If you have unsaved edits, Studio refuses to save over the outside change: load their version, or overwrite after confirming (their version is backed up first).
+- Invalid JSON is never saved. Line endings (CRLF or LF) are kept. Unsaved edits survive moving to another page in the same session.
+
+### Changed (0.12.0)
+- Database upgraded to schema 6 (a record of file backups); a backup of the database is written first.
+
+_Local build 0.11.0:_
 
 ### Added (0.11.0)
 - **Automatic run**: tick stages and Studio runs them in order. It stops if a stage fails (retry or end, never skip) and pauses on Check findings (run Check again, continue, or stop; the choice is recorded). Readiness and cost are checked for the whole run first and again before every stage.

@@ -11,15 +11,16 @@ A local-first desktop workspace for producing educational videos with [Explainro
 - Create a new project with Explainroo (new folders only), import found projects, or add a single project folder. Duplicates are prevented by canonical path.
 - Project list with archived/missing/template flags; detail page with a `video.json` summary, paid-voice hint, on-disk check, display-name rename (the folder is never renamed), archive, Studio-only note, open folder.
 - Production stages on each project page with readiness checks; **Every stage** (Estimate, Voice, Check, Contact sheet, Stills, Render, Verify) runs with verified results; image previews and an embedded video player; a project is **Completed** once its final render is verified; spend is read from Explainroo's history. Paid voices are blocked by default.
-- Runner diagnostics on each project page: harmless built-in tasks with live output, Cancel and run history (Explainroo stages are not run yet).
+- **Files** page per project: edit `script.md`, `scenes.js`, `video.json` and other text files with syntax highlighting. Every save backs up the previous version first (restorable from **Backups**); changes made in another editor are detected and never silently overwritten; invalid JSON is not saved.
+- Runner diagnostics on each project page: harmless built-in tasks with live output, Cancel and run history.
 - Dark (default), light or system theme; collapsible sidebar; keyboard shortcuts (Ctrl+B, Ctrl+K, Ctrl+,). Settings stored in a local SQLite database.
 
-Studio never writes into your project folders in this version. Before upgrading its own database to a new version, Studio saves a backup copy in `backups/` next to `studio.db`.
+Studio writes into a project folder only when you save a file on the Files page (after backing up the previous version to `backups/files/` in its own data folder) or when Explainroo itself runs a stage. Before upgrading its own database to a new version, Studio saves a backup copy in `backups/` next to `studio.db`.
 
 ## Install (Linux, local build)
 Build output is in `src-tauri/target/release/bundle/`:
-- **Debian/Ubuntu:** `sudo apt install ./src-tauri/target/release/bundle/deb/Explainroo\ Studio_0.11.0_amd64.deb`, then start "Explainroo Studio" from the app menu.
-- **AppImage:** `chmod +x Explainroo\ Studio_0.11.0_amd64.AppImage && ./Explainroo\ Studio_0.11.0_amd64.AppImage`
+- **Debian/Ubuntu:** `sudo apt install ./src-tauri/target/release/bundle/deb/Explainroo\ Studio_0.12.0_amd64.deb`, then start "Explainroo Studio" from the app menu.
+- **AppImage:** `chmod +x Explainroo\ Studio_0.12.0_amd64.AppImage && ./Explainroo\ Studio_0.12.0_amd64.AppImage`
   If it reports "Cannot mount AppImage" (no FUSE 2: `sudo apt install libfuse2t64`), run it with `APPIMAGE_EXTRACT_AND_RUN=1` in front.
 
 Uninstall the .deb with `sudo apt remove explainroo-studio`. Your data stays in `~/.local/share/com.yan.explainroostudio/` (`studio.db`) until you delete it.

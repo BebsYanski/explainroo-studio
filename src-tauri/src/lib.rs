@@ -36,6 +36,9 @@ pub fn run() {
             app.manage(runner);
             app.manage(batches);
             app.manage(cache);
+            app.manage(services::files::Backups {
+                root: dir.join("backups").join("files"),
+            });
             app.manage(services::media_server::MediaServer::default());
             Ok(())
         })
@@ -88,7 +91,13 @@ pub fn run() {
             commands::batches::start_batch,
             commands::batches::get_batch,
             commands::batches::decide_batch,
-            commands::batches::cancel_batch
+            commands::batches::cancel_batch,
+            commands::files::list_project_files,
+            commands::files::read_project_file,
+            commands::files::project_file_stamp,
+            commands::files::save_project_file,
+            commands::files::list_file_backups,
+            commands::files::restore_file_backup
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

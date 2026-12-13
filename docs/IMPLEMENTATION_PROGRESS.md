@@ -27,7 +27,8 @@ Last updated: 2026-12-10, M5.5 automatic mode. Governing brief: `CLAUDE.md` (rep
 | M5.3 Contact sheet and stills | Done (0.9.0) | see below |
 | M5.4 Render and Verify (Completed status) | Done (0.10.0) | see below |
 | M5.5 Automatic mode | Done (0.11.0) | see below |
-| Phase D file and asset workspace | Next | roadmap |
+| D.1 File workspace (editor, backups, outside changes) | Done (0.12.0) | see below |
+| D.2 Asset browser | Next | roadmap |
 
 ## Takeover audit (2026-12-03)
 **Implemented and working:** Tauri 2 + React 19 + TS + Vite 8 + Tailwind 4; Rust-owned SQLite (rusqlite, WAL, `user_version` migrations, schema v2); settings allowlist; read-only scanner (no symlinks, depth 8, caps, skip lists); import with canonical paths and `ON CONFLICT DO NOTHING`; detail page; display-name rename, archive flag, note; `missing` flag; native folder pickers in Rust (UI never supplies paths to register).
@@ -124,8 +125,13 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
 - Real checks on an init-made scratch project: six stages in 97 s, all succeeded; Render cancelled mid-run in 0.7 s with no leftover Chrome/ffmpeg (S3). Upgrade rehearsal on a copy of the owner's database (4 to 5): 7 projects kept.
 - Tests: Rust 128, frontend 101, E2E 23/23.
 
+## D.1 File workspace (2026-12-13)
+- `services/files.rs` (listing, path safety, sha256 stamps, atomic save, backups, restore), migration 6 (`file_backups`), Files page with a lazy-loaded CodeMirror 6 editor.
+- Real checks: upgrade rehearsal on a copy of the owner's database (5 to 6): 7 projects kept, pre-upgrade backup written, the original unchanged.
+- Tests: Rust 135, frontend 108, E2E 25/25 (edit and save with backup; clean reload after an outside change; conflict blocks the save and "Load their version" recovers).
+
 ## Next step
-Phase D: file browser and editor with backups and external-change detection, then the asset browser. Phase C (production) is complete.
+Phase D.2: the asset browser (images, audio, video, sizes and formats, missing-asset hints, open externally). Never deletes assets.
 
 ## History (pre-takeover verification notes)
 
