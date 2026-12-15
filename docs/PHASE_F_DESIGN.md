@@ -1,6 +1,6 @@
 # Phase F design proposal: providers and credentials
 
-Status: **proposal for owner review** (2026-12-15). No provider code is written until it is approved.
+Status: **approved by the owner (2026-12-15), with the six requirements in section 12.** Where section 12 differs from an earlier section, section 12 wins. Only F.1 is authorized. F.2 and any real provider call need a further explicit approval.
 
 ## 0. Summary
 
@@ -343,9 +343,134 @@ flowchart TD
 | Keychain only, no fallback | Meets the credential rule simply. | Users without a keyring daemon can't store keys in Studio; they can still use Explainroo's own setup. |
 | Key test via Explainroo commands | Reuses Explainroo's connector code. | Only services with a free key-using command can be tested (voice today). Others get "Save untested" until one exists, or a small Rust test call if needed later. |
 
-## 11. Decisions needed from you
+## 11. Decisions (all four approved 2026-12-15)
 
 1. **Approve the delegation model:** Studio stores and injects keys, and Explainroo makes the provider calls. No Studio-side provider clients until a Studio-native feature needs one.
 2. **First provider: ElevenLabs** (recommended), with Cartesia next. Do you have an ElevenLabs account, or want one, for the single approved real test in F.2?
 3. **No plaintext fallback** when no secure key store exists (recommended), rather than an encrypted file with a master password.
 4. **Studio's key wins** over Explainroo's own key file for runs Studio starts, and the UI shows when both exist (recommended).
+
+---
+
+## 12. Revision 1: owner requirements (2026-12-15)
+
+### 12.1 Environment isolation
+
+**What Explainroo actually does** (`src/env.js`, `findEnvSource`, read-only inspection of 0.5.0). For every credential it looks in this order and uses the first value found:
+
+1. the process environment (a non-empty value);
+2. `<project>/.env`, where the project is the command's project folder, or the working folder for commands without one;
+3. `<explainroo source checkout>/.env`, only when Explainroo runs from a git checkout, as on this machine;
+4. the settings file `configRoot()/.env`, where `configRoot()` is `$EXPLAINROO_CONFIG`, or else the platform settings folder.
+
+A key is read only when a connector needs it, for example when `video.json` names that voice provider. **But any of these four sources can supply any provider's key.** So passing one key through the environment does not, by itself, stop a run from using another credential from a `.env` file. The settings folder also holds OAuth sign-in state and locks. Downloaded models live in the cache folder, which is unaffected.
+
+**Possible levers, and what each one can and cannot guarantee:**
+
+| Lever | Needs an Explainroo change? | Effect |
+|---|---|---|
+| **A. Strip inherited credentials** from every child Studio starts. Removes the variable names in Explainroo's catalogue, any `*_API_KEY`, `*_TOKEN`, `*_SECRET`, `*_PASSWORD`, `*_REFRESH_TOKEN` or `*_CLIENT_SECRET`, and every `EXPLAINROO_*_URL` (base-address overrides, which could send a key elsewhere). | No | A Studio run never inherits a credential that happens to be in Studio's own environment (for example, Studio launched from a shell that exported a key). |
+| **B. Point `EXPLAINROO_CONFIG` at an empty folder Studio owns.** | No | Source 4 is not read. Side effect: settings in that file (for example `EXPLAINROO_ESPEAK`) and OAuth state are not seen either. |
+| **C. Run from an empty working folder Studio owns.** | No | Source 2 is not read, for commands that take no project. |
+| **D. `EXPLAINROO_ENV_FILES=0`:** a new, opt-in switch that makes `findEnvSource` read the environment only. | **Yes, small** (separate proposal: [proposals/EXPLAINROO_ENV_ONLY.md](proposals/EXPLAINROO_ENV_ONLY.md)) | Sources 2–4 off, so the run sees exactly what Studio passes. Unset, it changes nothing, so terminal use is identical. |
+
+**What F.1 does:**
+
+- **Every child process** Studio starts (stages, probes, diagnostics) gets lever A. This is a small behaviour change: a key exported in the shell that launched Studio no longer reaches Studio's runs. A paid voice still works through Explainroo's own key file, exactly as now.
+- **Key checks** (the only F.1 commands that carry a Studio key) use A + B + C: an empty settings folder, an empty working folder, and the one key being checked. With these three, no file credential is consulted at all; a test asserts this.
+- **Catalogue runs** (`services --json`, to show whether Explainroo has its own key) use A + C with the real settings folder, because that question is about Explainroo's own key file. Explainroo returns only a yes/no `connected` flag; Studio never reads that file.
+
+**What F.2 will do** (designed now, built only after approval): a stage run carrying a Studio key uses A + C-equivalent + D when the installed Explainroo supports D. Without D, isolation from the **project's** `.env` and the **source checkout's** `.env` cannot be guaranteed. Then Studio:
+
+- checks only whether those two files exist; it never reads them;
+- if either exists, tells you before the run that Explainroo may also use credentials from it;
+- leaves the decision to you.
+
+Studio never edits or moves them.
+
+```mermaid
+flowchart LR
+  subgraph S["Studio process"]
+    V[("Keychain entry<br/>ELEVENLABS_API_KEY")]
+    SE["Studio's own environment<br/>(may hold exported keys)"]
+  end
+  subgraph C["Child: explainroo (key check, F.1)"]
+    E1["env: PATH, HOME, …<br/>+ ELEVENLABS_API_KEY only"]
+    F1[("project .env")]:::off
+    F2[("checkout .env")]:::cond
+    F3[("settings .env")]:::off
+  end
+  SE -- "lever A: credential names,<br/>*_API_KEY, EXPLAINROO_*_URL removed" --> E1
+  V -- "one key, this run only" --> E1
+  F1 -. "lever C: empty working folder" .- E1
+  F3 -. "lever B: empty EXPLAINROO_CONFIG" .- E1
+  F2 -. "not consulted: the env value is found first;<br/>fully off only with lever D" .- E1
+  classDef off fill:#eee,stroke:#999,color:#666;
+  classDef cond fill:#fff4e0,stroke:#c80;
+```
+
+### 12.2 Credential lifecycle reliability
+
+- **Source of truth:** the keychain. `credentials_meta` in SQLite holds only times and results, is written *after* a successful keychain write, and is reconciled whenever Providers is listed. A row without a keychain entry shows "missing from the key store" and is cleaned up. An entry without a row shows "saved (no check recorded)".
+- **Save and replace:**
+  1. Run the free check with the **new** key before touching the store.
+  2. Read the current entry, if any, and keep it in memory for this operation only.
+  3. Write the new key (the stores replace atomically: Secret Service with replace, `CredWrite`, the Keychain update call).
+  4. **Read it back and compare.**
+  5. If the write or the comparison fails, write back the old key, and report the failure, including whether the old key is still in place.
+
+  Success is reported only after step 4 passes.
+- **Locked or unavailable store:** "Unlock your key store and try again" or "No secure key store is available". Never shown as "no key". Nothing is written to SQLite.
+- **Interruption** (app killed mid-save): the keychain write is a single operation, so the store holds either the old or the new key. The metadata may lag behind and is reconciled at the next listing. A save interrupted before step 4 shows "saved (no check recorded)", and **Check now** confirms it.
+- **One credential operation at a time** (a lock in Rust), so two saves cannot interleave.
+
+### 12.3 Secret handling
+
+- **The `Secret` type:** holds a key only for the length of one operation or run. Its memory is zeroed when dropped, and it has no `Debug` or `Display` that shows the value. A key arriving over IPC becomes a `Secret` immediately.
+- **Nothing keeps a credential** in long-lived state: no cache, no managed state, no catalogue field.
+- **Exact-value redaction** runs before any text reaches the UI, logs, persistent run records, error messages or diagnostics, for every key that operation or run holds. It comes first, ahead of the existing pattern redaction and the line-length cap, so a key can't survive by being cut in half.
+- **Probe output** (stdout, stderr, the error JSON) is redacted the same way before it is parsed or shown.
+- **Runner plumbing for F.2:** `RunSpec.secret_env` is passed to the child, never stored in `runs` (argv and env aren't stored), and redacted exactly from stdout, stderr, the log file, Studio's own lines and termination messages. In F.1 nothing in production passes it, and a test asserts that stage runs carry none.
+
+### 12.4 F.1 cannot spend money
+
+- **Verified free checks only** (an allow-list in Rust, each entry checked against Explainroo 0.5.0's connector code):
+  - ElevenLabs: `voices --provider elevenlabs --json`, which only reads `GET /v2/voices` (the free voice list).
+  - Cartesia: `voices --provider cartesia --json`, which only reads `GET /voices`.
+- **Other services can't be saved in Studio in F.1.** That includes OpenRouter, Blotato and the OAuth services. They're listed with "Set up with `explainroo connect` in a terminal for now".
+- **The F.1 vault can't spend money.** A stored key is used only by the free check. No stage receives it, and the cost gate and per-stage confirmation are unchanged; tests assert that stage arguments and environment don't change when a key is saved.
+- **Probe safety:** checks and catalogue runs are read-only, with `EXPLAINROO_OFFLINE=1` for the catalogue, so `services` doesn't fetch the public price list. They run through the existing probe, which has a timeout and stdin closed, so nothing can wait for input.
+
+### 12.5 Catalogue compatibility
+
+| Situation | Behaviour |
+|---|---|
+| Explainroo not set up, or not executable | Providers says so and links to Diagnostics. Stored keys are still listed and can be removed. |
+| Older version without `services --json`, or a non-zero exit | "This Explainroo version does not list its services", with the version shown. Stored keys are still listed. |
+| Malformed JSON | "Explainroo's service list could not be read". Same fallback. |
+| Missing required fields (`id`, `step`) | That entry is skipped and counted ("2 entries could not be read"). |
+| Unknown or new optional fields | Ignored. |
+| A newer `step` name, a service listed under several steps (OpenRouter), or a `status` of `coming` | Shown as it comes; merged by id; shown as coming. |
+| A key-based service without a verified free check | Listed, but not storable in Studio (12.4). |
+| A stored key whose service has disappeared from the catalogue | Still listed, with Remove. |
+| Timeout | 30 s, then the process group is killed and the page explains. |
+
+### 12.6 Boundaries kept
+
+- Studio never reads, imports, edits, moves or deletes a `.env` file: not the project's, not the source checkout's, not Explainroo's settings file. Only existence checks are used, and only where 12.1 says so.
+- No project data and no Explainroo repository files are modified. The Explainroo change (lever D) is a proposal for separate authorization.
+- No automatic import of plaintext credentials.
+- No real provider call in routine tests or CI. Key checks in tests go to a fake Explainroo.
+
+### 12.7 Revised tests for F.1
+
+| Area | Test |
+|---|---|
+| Isolation (Rust) | A fake child reports the **names** of the variables it received. With Studio's environment seeded with canary credentials (`ELEVENLABS_API_KEY`, `OPENROUTER_API_KEY`, `FOO_API_KEY`, `EXPLAINROO_ELEVENLABS_URL`), a stage run and a probe receive none of them. A key check receives exactly one, plus an `EXPLAINROO_CONFIG` and a working folder that are empty and Studio-owned. |
+| Isolation (real Explainroo, offline, local only) | A temporary settings folder holds a `.env` with a canary ElevenLabs key, and is set as `EXPLAINROO_CONFIG` in the test's own environment. Through Studio's isolated probe, `explainroo services --json` (offline, no network) reports ElevenLabs as **not** connected, proving the isolation replaced the settings folder; without isolation it reports connected. No provider is contacted. It runs only where a real Explainroo is installed, so not in CI. |
+| Lifecycle | On a fault-injecting store: a write fails, then the old key is kept and failure reported; read-back differs, then the old key is restored; the store is locked, then nothing is written to SQLite and no success is reported; an interrupted save shows "no check recorded"; a stale row is reconciled. |
+| Free checks only | Only allow-listed services can be checked or saved. The check's argument vector is pinned in a test; F.1 has no code path that passes a stored key to a stage. |
+| Catalogue | The real 0.5 output as a fixture; older or failing versions, malformed JSON, missing fields, unknown fields, an executable that isn't there. |
+| Redaction | Canary in stdout, stderr, the error JSON, a line split at the length cap, termination output, saved logs, `runs` rows, IPC replies, diagnostics. After the E2E run, a byte search of the whole Studio data folder and the scratch project for the canary. |
+| Keychain contract | The same suite against the in-memory store everywhere, and against the real store (Linux locally and in CI under a private D-Bus session with a throwaway keyring; Windows and macOS in CI) under a test-only service name. |
+| E2E (release build) | Runs inside a **private D-Bus session with its own throwaway keyring**, so your keyring is never touched. Covers: save (good key), refusal (bad key, nothing saved), replace keeps the old key on failure, remove with confirmation, the "Explainroo has its own key" note, no stage change, and the canary search. |
