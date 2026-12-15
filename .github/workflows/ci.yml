@@ -63,3 +63,17 @@ jobs:
       - name: tests
         working-directory: src-tauri
         run: cargo test
+      # Phase F: the real key store, under a test-only service name that the test removes again.
+      - name: key store (Linux, throwaway keyring in a private D-Bus session)
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: |
+          sudo apt-get install -y gnome-keyring dbus
+          STUDIO_REAL_KEYRING_TESTS=1 ../scripts/with-test-keyring.sh cargo test --lib real_key_store_round_trip
+          STUDIO_EXPECT_NO_KEYRING=1 dbus-run-session --config-file=../scripts/dbus/no-services.conf -- cargo test --lib no_secret_service_means_unavailable
+      - name: key store (Windows Credential Manager, macOS Keychain)
+        if: runner.os != 'Linux'
+        working-directory: src-tauri
+        env:
+          STUDIO_REAL_KEYRING_TESTS: "1"
+        run: cargo test --lib real_key_store_round_trip

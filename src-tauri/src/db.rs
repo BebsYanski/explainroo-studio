@@ -118,6 +118,15 @@ const MIGRATIONS: &[&str] = &[
         created_at  TEXT NOT NULL
     );
     CREATE INDEX idx_file_backups_file ON file_backups(project_id, rel_path, id DESC);",
+    // Migration 7: provider credential metadata (Phase F.1). Never a key or any part of one: the
+    // key itself is only in the operating system's key store, which is the source of truth.
+    "CREATE TABLE credential_meta (
+        env_name     TEXT PRIMARY KEY,
+        provider_id  TEXT NOT NULL,
+        saved_at     TEXT NOT NULL,
+        checked_at   TEXT,
+        check_result TEXT NOT NULL CHECK (check_result IN ('ok','untested','refused'))
+    );",
 ];
 
 /// Only these settings may be written from the UI.

@@ -49,6 +49,18 @@ fn read_capped(mut r: impl Read + Send + 'static) -> thread::JoinHandle<String> 
 }
 
 pub fn run(p: &Probe<'_>) -> std::io::Result<ProbeOutput> {
+    run_with_secrets(p, &[])
+}
+
+/// [`run`] with credentials for this probe only. Inherited credentials are scrubbed first (as for
+/// every probe); the given ones are added after, and removed exactly from stdout and stderr before
+/// anything else sees them.
+pub fn run_with_secrets(
+    p: &Probe<'_>,
+    secrets: &[(&str, &crate::services::credentials::Secret)],
+) -> std::io::Result<ProbeOutput> {
+    let redactor =
+        crate::services::runner::output::Redactor::new(secrets.iter().map(|(_, v)| (*v).clone()));
     let mut cmd = Command::new(p.program);
     cmd.args(p.args)
         .stdin(Stdio::null())
@@ -60,8 +72,12 @@ pub fn run(p: &Probe<'_>) -> std::io::Result<ProbeOutput> {
     if let Some(path) = &p.path_env {
         cmd.env("PATH", path);
     }
+    crate::services::runner::child_env::scrub(&mut cmd);
     for (k, v) in &p.extra_env {
         cmd.env(k, v);
+    }
+    for (k, v) in secrets {
+        cmd.env(k, v.expose());
     }
     process::configure(&mut cmd);
     let mut child = cmd.spawn()?;
@@ -91,8 +107,8 @@ pub fn run(p: &Probe<'_>) -> std::io::Result<ProbeOutput> {
     };
     Ok(ProbeOutput {
         code: status.and_then(|s| s.code()),
-        stdout: join(out),
-        stderr: join(err),
+        stdout: redactor.exact(&join(out)),
+        stderr: redactor.exact(&join(err)),
         timed_out,
     })
 }

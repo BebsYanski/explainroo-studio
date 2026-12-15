@@ -27,6 +27,7 @@ import {
 import {
   CONFIGURABLE_TOOLS,
   chooseExplainrooFolder,
+  credentialSummary,
   chooseToolPath,
   errorMessage,
   getEnvironment,
@@ -60,7 +61,7 @@ function StateIcon({ tool }: { tool: Pick<ToolStatus, "state" | "required"> }) {
 }
 
 /** Plain-text summary for support or notes. Contains paths and versions, never credentials. */
-export function reportText(env: EnvironmentReport, doctor: DoctorReport | null): string {
+export function reportText(env: EnvironmentReport, doctor: DoctorReport | null, keys: string[] = []): string {
   const lines = [
     `Explainroo Studio diagnostics (${env.platform})`,
     `Explainroo: ${explainrooText[env.explainroo.state]}${env.explainroo.version ? ` ${env.explainroo.version}` : ""}${env.explainroo.path ? ` at ${env.explainroo.path}` : ""} (tested with ${env.explainroo.testedVersion})`,
@@ -73,6 +74,8 @@ export function reportText(env: EnvironmentReport, doctor: DoctorReport | null):
     lines.push("", `explainroo doctor: ${doctor.ok ? "ok" : "not ok"}${doctor.error ? ` (${doctor.error})` : ""}`);
     for (const c of doctor.checks) lines.push(`  ${c.name}: ${c.info ? "info" : (c.state ?? (c.ok ? "ok" : "problem"))}${c.detail ? ` - ${c.detail}` : ""}`);
   }
+  // Provider keys: names and states from Rust, never a value.
+  if (keys.length) lines.push("", "Provider keys:", ...keys.map((k) => `  ${k}`));
   return lines.join("\n");
 }
 
@@ -112,7 +115,10 @@ export default function DiagnosticsPage() {
 
   const copyReport = () => {
     if (!env) return;
-    copyText(reportText(env, doctor)).then((ok) => push(ok ? "success" : "error", ok ? "Report copied." : "Could not copy."));
+    credentialSummary()
+      .catch(() => ["(key store state unavailable)"])
+      .then((keys) => copyText(reportText(env, doctor, keys)))
+      .then((ok) => push(ok ? "success" : "error", ok ? "Report copied." : "Could not copy."));
   };
 
   return (

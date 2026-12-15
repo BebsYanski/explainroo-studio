@@ -65,7 +65,7 @@ pub fn run() {
                 }),
                 Arc::new(commands::batches::TauriBatchObserver(app.handle().clone())),
             )?;
-            app.manage(database);
+            app.manage(database.clone());
             app.manage(runner);
             app.manage(batches);
             app.manage(cache);
@@ -77,6 +77,17 @@ pub fn run() {
                 dir.join("cache").join("thumbnails"),
             )));
             app.manage(Arc::new(services::assets::DetailsCache::default()));
+            // Provider keys (Phase F.1): only in the operating system's key store.
+            app.manage(Arc::new(services::credentials::vault::Vault::new(
+                Arc::new(services::credentials::store::KeyringStore::new(
+                    services::credentials::store::SERVICE,
+                )),
+                database.clone(),
+            )));
+            // Empty folders for isolated Explainroo runs; leftovers of an interrupted run go.
+            let isolation = dir.join("isolation");
+            let _ = std::fs::remove_dir_all(&isolation);
+            app.manage(commands::providers::IsolationDir(isolation));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -141,7 +152,12 @@ pub fn run() {
             commands::assets::asset_thumbnail,
             commands::assets::asset_media_url,
             commands::assets::open_asset,
-            commands::assets::reveal_asset
+            commands::assets::reveal_asset,
+            commands::providers::get_providers,
+            commands::providers::save_provider_key,
+            commands::providers::check_provider_key,
+            commands::providers::remove_provider_key,
+            commands::providers::credential_summary
         ])
         .build(context)
         .expect("error while building tauri application")

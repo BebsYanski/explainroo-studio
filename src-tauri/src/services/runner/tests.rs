@@ -125,6 +125,7 @@ fn sh(f: &Fixture, script: &str) -> CommandSpec {
         args: vec!["-c".into(), script.into()],
         cwd: f.cwd.clone(),
         env: vec![],
+        secret_env: vec![],
     }
 }
 
@@ -196,6 +197,7 @@ fn a_program_that_cannot_start_is_a_recorded_failure_and_releases_the_project() 
         args: vec![],
         cwd: f.cwd.clone(),
         env: vec![],
+        secret_env: vec![],
     };
     let run = f
         .runner
@@ -429,6 +431,83 @@ fn secrets_are_redacted_before_reaching_the_ui_or_the_log() {
         !stored.argv.join(" ").contains("abcd1234efgh"),
         "argv is stored redacted"
     );
+}
+
+#[test]
+fn a_runs_own_secrets_are_removed_exactly_everywhere_and_inherited_ones_never_arrive() {
+    use crate::services::credentials::Secret;
+    let f = fixture();
+    // No pattern matches this value: only exact redaction can catch it.
+    let key = "zq-canary-7f3a9c1e5b82d4";
+    let script = r#"k="$STUDIO_RUN_API_KEY"
+echo "out $k"
+echo "err $k" >&2
+head -c 65530 /dev/zero | tr '\0' x; printf '%s\n' "$k"
+head -c 7990 /dev/zero | tr '\0' y; printf '%s tail\n' "$k"
+printf 'progress %s\rdone\n' "$k"
+env | cut -d= -f1 | sed 's/^/name /'
+exit 3"#;
+    let mut spec = sh(&f, script);
+    spec.args.push(format!("argument-{key}"));
+    spec.secret_env = vec![("STUDIO_RUN_API_KEY".into(), Secret::new(key.into()))];
+    let run = f
+        .runner
+        .start(f.project, "test:secret-env", "guided", spec)
+        .unwrap();
+    let done = f.rec.wait_final(run.id, T);
+    let mut all = f.rec.texts(run.id, Stream::Stdout);
+    all.extend(f.rec.texts(run.id, Stream::Stderr));
+    all.extend(f.rec.texts(run.id, Stream::Studio));
+    let stored = f.db.get_run(run.id).unwrap();
+    let log = fs::read_to_string(stored.log_path.clone().unwrap()).unwrap();
+    let everything = format!(
+        "{}\n{log}\n{}\n{:?}",
+        all.join("\n"),
+        stored.argv.join(" "),
+        done.summary
+    );
+    // Neither the key nor any 8-character piece of it (a split or a cut) survives anywhere.
+    for i in 0..=key.len() - 8 {
+        assert!(
+            !everything.contains(&key[i..i + 8]),
+            "piece {:?} survived",
+            &key[i..i + 8]
+        );
+    }
+    assert!(all.iter().any(|l| l == "out [redacted]"));
+    assert!(all.iter().any(|l| l == "err [redacted]"));
+    // Only the credential Studio passed is in the child's environment.
+    let names: Vec<&str> = all.iter().filter_map(|l| l.strip_prefix("name ")).collect();
+    assert!(names.contains(&"PATH"));
+    let creds: Vec<&&str> = names
+        .iter()
+        .filter(|n| crate::services::runner::child_env::is_withheld(n))
+        .collect();
+    assert_eq!(creds, [&"STUDIO_RUN_API_KEY"]);
+}
+
+#[test]
+fn stage_like_runs_without_credentials_get_none() {
+    let f = fixture();
+    let run = f
+        .runner
+        .start(
+            f.project,
+            "test:no-secret",
+            "guided",
+            sh(&f, "env | cut -d= -f1 | sed 's/^/name /'"),
+        )
+        .unwrap();
+    f.rec.wait_final(run.id, T);
+    let out = f.rec.texts(run.id, Stream::Stdout);
+    let creds: Vec<&String> = out
+        .iter()
+        .filter(|l| {
+            l.strip_prefix("name ")
+                .is_some_and(crate::services::runner::child_env::is_withheld)
+        })
+        .collect();
+    assert!(creds.is_empty(), "{creds:?}");
 }
 
 #[test]

@@ -306,6 +306,8 @@ pub(super) async fn launch(
         args,
         cwd: p.project_dir.clone(),
         env,
+        // F.1: stages never receive a stored credential (PHASE_F_DESIGN 12.4).
+        secret_env: vec![],
     };
 
     let scene_ids = std::fs::read_to_string(p.project_dir.join("script.md"))

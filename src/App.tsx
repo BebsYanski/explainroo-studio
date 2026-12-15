@@ -10,6 +10,7 @@ import FilesPage from "./features/files/FilesPage";
 import AssetsPage from "./features/assets/AssetsPage";
 import DiagnosticsPage from "./features/diagnostics/DiagnosticsPage";
 import AboutPage from "./features/settings/AboutPage";
+import ProvidersPage from "./features/settings/ProvidersPage";
 
 export default function App() {
   return (
@@ -25,6 +26,7 @@ export default function App() {
               <Route path="projects/:id/assets" element={<AssetsPage />} />
               <Route path="diagnostics" element={<DiagnosticsPage />} />
               <Route path="settings" element={<SettingsPage />} />
+              <Route path="settings/providers" element={<ProvidersPage />} />
               <Route path="about" element={<AboutPage />} />
             </Route>
           </Routes>

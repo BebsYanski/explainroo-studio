@@ -30,6 +30,7 @@ Last updated: 2026-12-15, application-wide CSP. Governing brief: `CLAUDE.md` (re
 | D.1 File workspace (editor, backups, outside changes) | Done (0.12.0) | see below |
 | D.2 Asset browser (read-only) | Done (0.13.0) | see below |
 | Application-wide Content Security Policy | Done (0.14.0) | see below |
+| F.1 Provider key vault (OS key store, isolation, redaction) | Done (0.15.0) | see below |
 
 ## Takeover audit (2026-12-03)
 **Implemented and working:** Tauri 2 + React 19 + TS + Vite 8 + Tailwind 4; Rust-owned SQLite (rusqlite, WAL, `user_version` migrations, schema v2); settings allowlist; read-only scanner (no symlinks, depth 8, caps, skip lists); import with canonical paths and `ON CONFLICT DO NOTHING`; detail page; display-name rename, archive flag, note; `missing` flag; native folder pickers in Rust (UI never supplies paths to register).
@@ -146,8 +147,30 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
   - `window.open` and navigation away are refused.
 - **First E2E run:** one failure, in the test's own matching. WebKit reports `style-src-elem` and `script-src-elem`; the test now accepts the specific directive names.
 
+## F.1 Provider key vault (2026-12-15, 0.15.0)
+- **Design:** PHASE_F_DESIGN revision 1 (owner requirements: environment isolation, lifecycle reliability, secret handling, no paid operations, catalogue compatibility, boundaries). Explainroo's `.env` loading was inspected read-only; the change that would also isolate stage runs from a project's own `.env` is a separate proposal (`proposals/EXPLAINROO_ENV_ONLY.md`), not applied.
+- **Code:**
+  - `services/credentials` (Secret, key store trait plus `keyring` 4, vault lifecycle);
+  - `runner/child_env.rs` (credential scrub for every child);
+  - `Redactor` (exact secrets in runs and probes);
+  - `services/providers.rs` (catalogue, allow-listed free checks, isolated key check);
+  - migration 7 (`credential_meta`, metadata only);
+  - the Settings › Provider keys page;
+  - key states in the Diagnostics report.
+- **Tests:** Rust 182, frontend 131, E2E 34/34 on the release build. The whole E2E suite now runs in a private D-Bus session with a throwaway GNOME Keyring; the owner's keyring files were unchanged (modification times checked).
+- **Real-store and isolation checks on this machine:**
+  - a real-keyring round trip in a private session passes;
+  - with no Secret Service (a bus that cannot start services), the store is reported unavailable and nothing is saved;
+  - a plain private bus auto-starts GNOME Keyring through D-Bus activation, which is why the no-service test needs its own bus configuration.
+- **No real provider was contacted.** Key checks in tests go to a fake Explainroo.
+- **Not done this cycle:**
+  - the upgrade rehearsal on a copy of the owner's database;
+  - a separate AppImage launch smoke test.
+
+  Both were blocked by the session's permission rules. Migration 7 only adds a table and is covered by the migration-chain tests; the E2E suite launched the same release binary.
+
 ## Next step
-Phase F design proposal written ([PHASE_F_DESIGN.md](PHASE_F_DESIGN.md)) and waiting for owner review. No provider code until it is approved.
+Owner review of F.1. F.2 (ElevenLabs voice through Studio) and any real provider call wait for explicit approval.
 
 ## History (pre-takeover verification notes)
 

@@ -566,3 +566,61 @@ export const assetThumbnail = (projectId: number, relPath: string) => invoke<str
 export const assetMediaUrl = (projectId: number, relPath: string) => invoke<string>("asset_media_url", { projectId, relPath });
 export const openAsset = (projectId: number, relPath: string) => invoke<void>("open_asset", { projectId, relPath });
 export const revealAsset = (projectId: number, relPath: string) => invoke<void>("reveal_asset", { projectId, relPath });
+
+// ---------- Provider keys (Phase F.1): names and states only; a key is sent once, never returned ----------
+export interface ProviderStep {
+  id: string;
+  name: string;
+  what: string;
+}
+export interface ProviderUse {
+  step: string;
+  cost: string | null;
+  dataLeaves: string | null;
+}
+export interface ProviderService {
+  id: string;
+  name: string;
+  about: string | null;
+  free: boolean;
+  status: string;
+  uses: ProviderUse[];
+  env: string[];
+  login: string | null;
+  url: string | null;
+  /** Explainroo finds a key of its own (its settings file or source checkout). */
+  explainrooHasKey: boolean | null;
+  /** Studio can check and keep this key. */
+  storable: boolean;
+}
+export type KeyCheckResult = "ok" | "untested" | "refused";
+export interface KeyMeta {
+  providerId: string;
+  savedAt: string;
+  checkedAt: string | null;
+  checkResult: KeyCheckResult;
+}
+export type KeyRow = { env: string; providerId: string } & (
+  | { state: "notSet" }
+  | { state: "saved"; meta: KeyMeta }
+  | { state: "savedNoRecord" }
+);
+export interface ProvidersView {
+  store: { available: boolean; message: string | null };
+  catalogue: { steps: ProviderStep[]; services: ProviderService[]; skipped: number } | null;
+  catalogueError: string | null;
+  keys: KeyRow[];
+  keysError: string | null;
+}
+export interface KeyReply {
+  outcome: "saved" | "refused" | "unreachable" | "failed";
+  message: string;
+  saved: { replaced: boolean; warning: string | null } | null;
+}
+export const getProviders = () => invoke<ProvidersView>("get_providers");
+/** The key goes to Rust once and is never sent back. */
+export const saveProviderKey = (providerId: string, key: string, saveUntested: boolean) =>
+  invoke<KeyReply>("save_provider_key", { providerId, key, saveUntested });
+export const checkProviderKey = (providerId: string) => invoke<KeyReply>("check_provider_key", { providerId });
+export const removeProviderKey = (providerId: string) => invoke<void>("remove_provider_key", { providerId });
+export const credentialSummary = () => invoke<string[]>("credential_summary");

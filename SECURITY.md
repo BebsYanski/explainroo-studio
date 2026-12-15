@@ -29,7 +29,11 @@ Explainroo Studio is a local desktop app. Details are in [docs/ARCHITECTURE.md](
   - Saves never silently overwrite changes made outside Studio.
   - The asset browser is read-only.
   - Studio never deletes project assets.
-- **Credentials** (provider integrations, Phase F) will be kept in the operating system's credential store. They will never be written to SQLite, logs, project files or git.
+- **Credentials (since 0.15.0):**
+  - Provider keys are kept only in the operating system's key store, and never in SQLite, logs, project files, settings or git. Studio refuses to keep keys when no secure store exists.
+  - A key is checked only with a free command, and it is passed to that one process with nothing else.
+  - Processes Studio starts never inherit credentials from Studio's own environment.
+  - Every run's exact secrets are removed from its output before anything is shown or stored.
 
 ## Known limits
 

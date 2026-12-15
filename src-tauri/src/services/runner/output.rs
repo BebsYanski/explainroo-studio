@@ -8,6 +8,8 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
 use std::sync::LazyLock;
 
+use crate::services::credentials::Secret;
+
 /// Longest line kept; longer lines are cut (minified output, binary noise).
 pub const MAX_LINE_CHARS: usize = 8_000;
 
@@ -71,20 +73,88 @@ pub fn redact(text: &str) -> String {
 
 /// Turns raw bytes of one line into display text: lossy UTF-8, no trailing newline, only the last
 /// carriage-return segment (progress bars redraw with \r), no ANSI escapes or other control
-/// characters, length-capped, and redacted.
+/// characters, redacted, and length-capped. Redaction comes before the cap, so a secret cannot
+/// survive by being cut in half.
+#[cfg(test)]
 pub fn clean_line(raw: &[u8]) -> String {
-    let text = String::from_utf8_lossy(raw);
+    clean_line_with(raw, &Redactor::none())
+}
+
+/// [`clean_line`] that also removes this run's exact secrets (before and after cleaning).
+pub fn clean_line_with(raw: &[u8], redactor: &Redactor) -> String {
+    let text = redactor.exact(&String::from_utf8_lossy(raw));
     let text = text.trim_end_matches(['\n', '\r']);
     let text = text.rsplit('\r').next().unwrap_or("");
     let text = ANSI.replace_all(text, "");
-    let mut text: String = text
+    let text: String = text
         .chars()
         .filter(|c| *c == '\t' || !c.is_control())
         .collect();
+    let mut text = redactor.all(&text);
     if text.chars().count() > MAX_LINE_CHARS {
         text = text.chars().take(MAX_LINE_CHARS).collect::<String>() + " …[line cut]";
     }
-    redact(&text)
+    text
+}
+
+/// What replaces an exact secret.
+pub const REDACTED: &str = "[redacted]";
+
+/// The secrets of one run or probe, removed wherever its text goes (UI, log, records, errors).
+#[derive(Clone, Default)]
+pub struct Redactor {
+    secrets: Vec<Secret>,
+}
+
+impl Redactor {
+    pub fn none() -> Self {
+        Redactor::default()
+    }
+
+    /// Very short values are not treated as secrets (they would mask ordinary words).
+    pub fn new(secrets: impl IntoIterator<Item = Secret>) -> Self {
+        Redactor {
+            secrets: secrets
+                .into_iter()
+                .filter(|s| s.expose().len() >= 8)
+                .collect(),
+        }
+    }
+
+    /// Replaces every exact occurrence of a secret.
+    pub fn exact(&self, text: &str) -> String {
+        let mut out = text.to_string();
+        for s in &self.secrets {
+            if out.contains(s.expose()) {
+                out = out.replace(s.expose(), REDACTED);
+            }
+        }
+        out
+    }
+
+    /// Exact secrets, then the general patterns.
+    pub fn all(&self, text: &str) -> String {
+        redact(&self.exact(text))
+    }
+
+    /// Where an over-long line may be split without cutting through a secret: before any tail
+    /// that could be the start of a secret whose rest has not arrived yet. Whole secrets in the
+    /// part before the cut are removed by the line's own redaction.
+    pub fn safe_cut(&self, line: &[u8]) -> usize {
+        let mut cut = line.len();
+        for s in &self.secrets {
+            let secret = s.expose().as_bytes();
+            let longest = secret.len().saturating_sub(1).min(line.len());
+            for k in (1..=longest).rev() {
+                if line[line.len() - k..] == secret[..k] {
+                    cut = cut.min(line.len() - k);
+                    break;
+                }
+            }
+            // A whole secret that ends exactly at the end stays whole in the first part.
+        }
+        cut
+    }
 }
 
 /// Collects a run's output: assigns sequence numbers, keeps the most recent lines in memory,
@@ -100,6 +170,7 @@ pub struct OutputBuffer {
     log_cap: u64,
     truncated: bool,
     omitted_from_log: u64,
+    redactor: Redactor,
 }
 
 impl OutputBuffer {
@@ -114,14 +185,22 @@ impl OutputBuffer {
             log_cap,
             truncated: false,
             omitted_from_log: 0,
+            redactor: Redactor::none(),
         }
+    }
+
+    /// Removes these exact secrets from every line, Studio's own included, before it is kept,
+    /// logged or sent to the UI.
+    pub fn with_redactor(mut self, redactor: Redactor) -> Self {
+        self.redactor = redactor;
+        self
     }
 
     pub fn push(&mut self, stream: Stream, text: String) {
         let line = OutputLine {
             seq: self.next_seq,
             stream,
-            text,
+            text: self.redactor.all(&text),
         };
         self.next_seq += 1;
         self.write_log(&line);
@@ -229,6 +308,51 @@ mod tests {
         assert_eq!(clean_line(&[0xff, b'x']), "\u{fffd}x");
         let long = vec![b'x'; MAX_LINE_CHARS + 50];
         assert!(clean_line(&long).ends_with("…[line cut]"));
+    }
+
+    #[test]
+    fn exact_secrets_are_removed_before_cleaning_and_before_the_length_cap() {
+        let key = "zq-canary-7f3a9c1e5b";
+        let r = Redactor::new([
+            crate::services::credentials::Secret::new(key.into()),
+            crate::services::credentials::Secret::new("short".into()),
+        ]);
+        assert_eq!(
+            r.exact(&format!("a {key} b {key}")),
+            "a [redacted] b [redacted]"
+        );
+        assert_eq!(
+            r.exact("a short word"),
+            "a short word",
+            "values under 8 characters are ignored"
+        );
+        // At the cap: without redaction first, the first part of the key would survive the cut.
+        let line = format!("{}{key}", "y".repeat(MAX_LINE_CHARS - 5));
+        let out = clean_line_with(line.as_bytes(), &r);
+        assert!(!out.contains("zq-ca"), "{}", &out[out.len() - 40..]);
+        // Hidden behind a carriage return or ANSI colour codes.
+        assert_eq!(
+            clean_line_with(format!("{key}\rdone").as_bytes(), &r),
+            "done"
+        );
+        assert_eq!(
+            clean_line_with(format!("\x1b[31m{key}\x1b[0m").as_bytes(), &r),
+            "[redacted]"
+        );
+    }
+
+    #[test]
+    fn long_lines_are_never_split_inside_a_secret() {
+        let key = "zq-canary-7f3a9c1e5b";
+        let r = Redactor::new([crate::services::credentials::Secret::new(key.into())]);
+        for k in 1..key.len() {
+            let line = format!("{}{}", "x".repeat(100), &key[..k]);
+            assert_eq!(r.safe_cut(line.as_bytes()), 100, "prefix of length {k}");
+        }
+        let whole = format!("{}{key}", "x".repeat(100));
+        assert_eq!(r.safe_cut(whole.as_bytes()), whole.len());
+        assert_eq!(r.safe_cut(b"plain text"), 10);
+        assert_eq!(Redactor::none().safe_cut(b"abc"), 3);
     }
 
     #[test]

@@ -645,3 +645,41 @@ The main window is built in `lib.rs` (`create: false` in the config) so that it 
 - **Platform coverage:** behaviour is verified at runtime on Linux (WebKitGTK). Windows (WebView2) and macOS (WKWebView) run the Rust and frontend tests in CI, but no E2E, because tauri-driver does not support macOS.
 - **Dev mode:** the Vite dev server (`npm run tauri dev`) is loaded directly and gets no policy. Only built apps are protected.
 - **Media server responses:** these keep their own stricter policy (`default-src 'none'; sandbox`), so an SVG opened directly cannot run script.
+
+## Addendum: F.1 provider key vault (2026-12-15, 0.15.0)
+
+Design: [PHASE_F_DESIGN.md](PHASE_F_DESIGN.md), owner-approved with revision 1 (section 12). Only F.1 is built. No stage receives a stored key, and no real provider was contacted.
+
+- **Key store** (`services/credentials`):
+  - Library: the `keyring` 4 crate (Secret Service over zbus on Linux, Credential Manager on Windows, login Keychain on macOS) behind a small `CredentialStore` trait.
+  - Entries: service `com.yan.explainroostudio`, account = the variable name (`ELEVENLABS_API_KEY`).
+  - No fallback: without a store, Studio refuses to keep keys.
+  - Errors that carry stored bytes (`BadEncoding`, `BadDataFormat`) are never formatted.
+- **`Secret`:** zeroed on drop (`zeroize`), with a `Debug` that hides the value, no `Display`, and a constant-time comparison. A key from IPC becomes a `Secret` before anything else touches it, and no long-lived state holds one.
+- **Lifecycle** (`vault.rs`):
+  - **Saving or replacing:** the free check runs first. Then Studio reads the old key, writes the new one, and **reads it back and compares**. If the write fails, the old key is still there, and the reply says so. If the read-back differs, the old key is written back.
+  - **Removing:** delete, confirm the entry is gone, then delete the record.
+  - **`credential_meta`** (migration 7) holds times and results only, is written after the store, and is reconciled on every listing (the store is the truth).
+  - One operation at a time.
+- **Environment isolation** (`runner/child_env.rs`, lever A):
+  - Every child Studio starts (stage runs and probes alike) loses inherited credentials: Explainroo's credential variables, `*_API_KEY`, `*_TOKEN`, `*_SECRET`, `*_PASSWORD` and similar names, and `EXPLAINROO_*_URL` address overrides.
+  - A key check adds exactly one key, an empty Studio-owned `EXPLAINROO_CONFIG` and an empty working folder (levers B and C), all under `<app data>/isolation/run-<random>/`. These are removed after each check, and leftovers are cleared at start-up.
+  - Explainroo's `.env` files are never read, edited or imported. The change that would also exclude a project's own `.env` from stage runs is a separate proposal (`proposals/EXPLAINROO_ENV_ONLY.md`), not applied.
+- **Redaction** (`runner/output.rs`, `Redactor`):
+  - A run's or probe's exact secrets are removed before and after line cleaning, then the pattern rules run, then the length cap.
+  - Over-long lines are split only where no secret could straddle the cut (`safe_cut`).
+  - The same redaction covers Studio's own lines, stored argv, verifier verdicts, run summaries, captured stdout and the log file.
+  - Probe stdout and stderr are redacted before they are parsed.
+- **Catalogue and checks** (`services/providers.rs`):
+  - `explainroo services --json` runs offline from an empty folder. Its `connected` flags show whether Explainroo has its own key; Studio never reads that file.
+  - Parsing tolerates unknown fields, merges multi-step services, and skips and counts broken entries; an older or broken Explainroo is reported.
+  - The only commands run with a key are `voices --provider elevenlabs|cartesia --json`, which were verified free in Explainroo 0.5.0's connectors.
+  - A service is storable only if Explainroo names the same single variable for it.
+- **UI:** Settings › Provider keys (`/settings/providers`).
+  - A password field that is cleared once the save finishes. Keys are never returned over IPC, never rendered, and never kept in React state beyond the open dialog.
+  - "Save without checking" is offered only when the provider could not be reached.
+  - Remove asks first.
+  - The Diagnostics report adds key states, without values.
+- **Tests:**
+  - **Rust:** a lifecycle suite on an in-memory store with injected faults; a real-store round trip (a throwaway keyring in a private D-Bus session on Linux, and the native stores on Windows and macOS in CI); "no Secret Service" on a bus that cannot start services; isolation and redaction through a fake Explainroo and real runs.
+  - **E2E:** the whole suite now runs inside a private D-Bus session with its own keyring, so the owner's keyring is never touched. It checks every child's environment across the session, and searches every file the run produced for each key and each planted credential.

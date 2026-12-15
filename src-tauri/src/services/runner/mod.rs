@@ -9,6 +9,7 @@
 //! - A run's outcome is decided when the main process exits, not when its pipes close, so a
 //!   leftover grandchild holding stdout cannot keep a run "running" forever.
 
+pub mod child_env;
 pub mod output;
 pub mod process;
 mod store;
@@ -123,6 +124,10 @@ pub struct CommandSpec {
     pub args: Vec<String>,
     pub cwd: PathBuf,
     pub env: Vec<(String, String)>,
+    /// Credentials for this run only (Phase F): passed to the child after inherited credentials
+    /// are scrubbed, never stored or shown, and removed exactly from all of the run's output.
+    /// Nothing passes any in F.1.
+    pub secret_env: Vec<(String, crate::services::credentials::Secret)>,
 }
 
 /// What a verifier sees when the main process has exited (not called after a cancel).
@@ -205,6 +210,7 @@ struct Active {
     finished: AtomicBool,
     closing: AtomicBool,
     output: Mutex<OutputBuffer>,
+    redactor: output::Redactor,
 }
 
 impl Active {
@@ -342,9 +348,11 @@ impl Runner {
             )));
         }
 
-        // Stored and displayed argv is redacted; the process itself receives the real arguments.
-        let mut argv = vec![output::redact(&spec.program.display().to_string())];
-        argv.extend(spec.args.iter().map(|a| output::redact(a)));
+        // Stored and displayed argv is redacted (exact secrets of this run, then patterns); the
+        // process itself receives the real arguments. Credentials go in the environment only.
+        let redactor = output::Redactor::new(spec.secret_env.iter().map(|(_, v)| v.clone()));
+        let mut argv = vec![redactor.all(&spec.program.display().to_string())];
+        argv.extend(spec.args.iter().map(|a| redactor.all(a)));
         let mut record = self.db.insert_run(&NewRun {
             project_id,
             mode,
@@ -362,7 +370,8 @@ impl Runner {
             record.log_path = Some(text);
             Some(file)
         });
-        let mut buffer = OutputBuffer::new(log_file, self.cfg.log_cap_bytes, self.cfg.memory_lines);
+        let mut buffer = OutputBuffer::new(log_file, self.cfg.log_cap_bytes, self.cfg.memory_lines)
+            .with_redactor(redactor.clone());
         buffer.push(Stream::Studio, format!("$ {}", shell_words(&argv)));
         for note in &extras.notes {
             buffer.push(Stream::Studio, note.clone());
@@ -374,8 +383,12 @@ impl Runner {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        child_env::scrub(&mut cmd);
         for (k, v) in &spec.env {
             cmd.env(k, v);
+        }
+        for (k, v) in &spec.secret_env {
+            cmd.env(k, v.expose());
         }
         process::configure(&mut cmd);
 
@@ -384,7 +397,7 @@ impl Runner {
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
-                let msg = format!("Could not start {}: {e}", spec.program.display());
+                let msg = redactor.all(&format!("Could not start {}: {e}", spec.program.display()));
                 buffer.push(Stream::Studio, msg.clone());
                 buffer.finish_log();
                 let rec = self
@@ -411,6 +424,7 @@ impl Runner {
             finished: AtomicBool::new(false),
             closing: AtomicBool::new(false),
             output: Mutex::new(buffer),
+            redactor,
         });
         active.insert(project_id, act.clone());
         drop(active);
@@ -539,6 +553,14 @@ impl Runner {
                     ),
                 );
             }
+            // Verdicts are built from the output: they get the same exact redaction before they
+            // are shown or stored.
+            let mut verdict = verdict;
+            verdict.summary = act.redactor.all(&verdict.summary);
+            for c in &mut verdict.checks {
+                c.name = act.redactor.all(&c.name);
+                c.detail = act.redactor.all(&c.detail);
+            }
             act.push(Stream::Studio, format!("Result: {}", verdict.summary));
             if let Err(e) =
                 self.db
@@ -573,6 +595,7 @@ impl Runner {
             self.observer.on_output(act.record.id, &rest);
         }
 
+        let summary = act.redactor.all(&summary);
         let millis = i64::try_from(duration.as_millis()).unwrap_or(i64::MAX);
         let final_record = self
             .db
@@ -807,7 +830,8 @@ fn shell_words(argv: &[String]) -> String {
         .join(" ")
 }
 
-/// Keeps raw stdout (lossy UTF-8, unredacted, never shown) for a verifier, up to a cap.
+/// Keeps stdout (lossy UTF-8, never shown) for a verifier, up to a cap. The run's exact secrets
+/// are removed; pattern redaction is left out so JSON stays parseable.
 fn capture(act: &Active, stream: Stream, raw: &[u8]) {
     if stream != Stream::Stdout {
         return;
@@ -816,7 +840,7 @@ fn capture(act: &Active, stream: Stream, raw: &[u8]) {
         && let Ok(mut text) = cap.lock()
         && text.len() < MAX_CAPTURE
     {
-        text.push_str(&String::from_utf8_lossy(raw));
+        text.push_str(&act.redactor.exact(&String::from_utf8_lossy(raw)));
     }
 }
 
@@ -841,7 +865,7 @@ fn spawn_reader<R: Read + Send + 'static>(
             if buf.is_empty() {
                 if !line.is_empty() {
                     capture(&act, stream, &line);
-                    act.push(stream, output::clean_line(&line));
+                    act.push(stream, output::clean_line_with(&line, &act.redactor));
                 }
                 break;
             }
@@ -849,7 +873,7 @@ fn spawn_reader<R: Read + Send + 'static>(
                 Some(i) => {
                     line.extend_from_slice(&buf[..=i]);
                     capture(&act, stream, &line);
-                    act.push(stream, output::clean_line(&line));
+                    act.push(stream, output::clean_line_with(&line, &act.redactor));
                     line.clear();
                     i + 1
                 }
@@ -860,9 +884,12 @@ fn spawn_reader<R: Read + Send + 'static>(
             };
             reader.consume(used);
             if line.len() > MAX_PENDING {
+                // Split without cutting through a secret whose rest has not arrived yet.
+                let cut = act.redactor.safe_cut(&line).max(1);
+                let rest = line.split_off(cut);
                 capture(&act, stream, &line);
-                act.push(stream, output::clean_line(&line));
-                line.clear();
+                act.push(stream, output::clean_line_with(&line, &act.redactor));
+                line = rest;
             }
         }
         let _ = done.send(());

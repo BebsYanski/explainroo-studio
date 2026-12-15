@@ -169,6 +169,12 @@ describe("Diagnostics page", () => {
     expect(text).toContain("Ready to run stages: no");
   });
 
+  it("adds provider key states from Rust to the report, names only", () => {
+    const text = reportText(env(), null, ["Key store: available", "ELEVENLABS_API_KEY: saved 2026-12-15 10:00:00, last check: Ok"]);
+    expect(text).toContain("Provider keys:\n  Key store: available\n  ELEVENLABS_API_KEY: saved");
+    expect(reportText(env(), null)).not.toContain("Provider keys");
+  });
+
   it("shows an error with retry when detection fails", async () => {
     mockInvoke({
       get_environment: () => {

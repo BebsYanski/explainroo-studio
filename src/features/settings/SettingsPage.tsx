@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { CircleDollarSign, Keyboard, Monitor, Moon, Palette, Sun, TerminalSquare } from "lucide-react";
+import { CircleDollarSign, KeyRound, Keyboard, Monitor, Moon, Palette, Sun, TerminalSquare } from "lucide-react";
 import { Card, CardBody, CardHeader, ConfirmDialog, Kbd, PageHeader, Segmented, modKey, useToast } from "../../components/ui";
 import { errorMessage, getSettings, setSetting } from "../../lib/api";
 import { useTheme, type Theme } from "../../lib/theme";
@@ -90,6 +90,19 @@ export default function SettingsPage() {
           onConfirm={() => savePaid(true)}
           onCancel={() => setConfirmPaid(false)}
         />
+
+        <Card>
+          <CardHeader
+            title="Provider keys"
+            icon={<KeyRound size={16} />}
+            description="Keys for ElevenLabs and Cartesia, kept in your operating system's key store (never in plain text). Saving a key does not allow spending: paid voices stay blocked or confirmed as set above."
+            actions={
+              <Link to="/settings/providers" className="text-xs text-accent hover:underline">
+                Manage keys
+              </Link>
+            }
+          />
+        </Card>
 
         <Card>
           <CardHeader

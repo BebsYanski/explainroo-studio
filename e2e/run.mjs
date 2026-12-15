@@ -9,7 +9,7 @@
 // temporary folder, so its database AND webview storage are throwaway. The suite asserts at the end
 // that the user's real studio.db was not modified.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -41,6 +41,19 @@ const hash = (p) => (existsSync(p) ? createHash("sha256").update(readFileSync(p)
 const realDbBefore = hash(REAL_DB);
 
 // ---------- isolated environment and fixtures ----------
+// Studio uses the operating system's key store (Phase F). The whole suite runs inside a private
+// D-Bus session with a throwaway, unlocked GNOME Keyring, so the user's own keyring is never touched.
+if (process.platform === "linux" && process.env.STUDIO_TEST_KEYRING_INNER !== "1") {
+  const script = resolve(import.meta.dirname, "../scripts/with-test-keyring.sh");
+  const r = spawnSync(script, [process.execPath, ...process.argv.slice(1)], { stdio: "inherit" });
+  process.exit(r.status ?? 1);
+}
+const userBus = `unix:path=/run/user/${process.getuid?.()}/bus`;
+if (process.platform === "linux" && process.env.DBUS_SESSION_BUS_ADDRESS === userBus) {
+  console.error("refusing: the E2E must not run on the user's own session bus (key store)");
+  process.exit(1);
+}
+
 const tmp = mkdtempSync(join(tmpdir(), "studio-e2e-"));
 const xdg = { XDG_DATA_HOME: join(tmp, "data"), XDG_CONFIG_HOME: join(tmp, "config"), XDG_CACHE_HOME: join(tmp, "cache") };
 Object.values(xdg).forEach((d) => mkdirSync(d, { recursive: true }));
@@ -54,6 +67,24 @@ writeFileSync(
   join(fakeExplainroo, "bin/explainroo.js"),
   [
     "const a = process.argv.slice(2);",
+    // Every invocation logs the NAMES of credential-like variables it received (never values), the
+    // settings folder it was given and its working folder, so the suite can prove isolation.
+    "{ const fs = require('node:fs'); const crypto = require('node:crypto');",
+    "  const withheld = (n) => /(_API_KEY|_APIKEY|_TOKEN|_SECRET|_SECRET_KEY|_ACCESS_KEY|_PRIVATE_KEY|_PASSWORD|_PASSWD|_CREDENTIALS)$/i.test(n) || /^EXPLAINROO_.*_URL$/i.test(n) || /^(YOUTUBE_CLIENT_ID)$/.test(n);",
+    "  const cfg = process.env.EXPLAINROO_CONFIG || null;",
+    "  fs.appendFileSync(" + JSON.stringify(join(tmp, "env-log.jsonl")) + ", JSON.stringify({ cmd: a[0], provider: a.includes('--provider') ? a[a.indexOf('--provider') + 1] : null, withheld: Object.keys(process.env).filter(withheld), config: cfg, configEntries: cfg && fs.existsSync(cfg) ? fs.readdirSync(cfg) : null, cwd: process.cwd(), cwdEntries: fs.readdirSync(process.cwd()) }) + '\\n'); }",
+    "if (a[0] === 'services' && a.includes('--json')) {",
+    "  const doc = JSON.parse(require('node:fs').readFileSync(" + JSON.stringify(resolve(import.meta.dirname, "../src-tauri/src/services/providers/fixtures/services-0.5.0.json")) + ", 'utf8'));",
+    "  for (const s of doc.services) if (s.id === 'elevenlabs') s.connected = true;",
+    "  console.log(JSON.stringify(doc)); process.exit(0);",
+    "}",
+    "if (a[0] === 'voices' && a.includes('--provider')) {",
+    "  const key = process.env.ELEVENLABS_API_KEY || process.env.CARTESIA_API_KEY || '';",
+    "  console.error('debug: listing voices with key ' + key);",
+    "  if (key.endsWith('-good')) { console.log(JSON.stringify({ voices: [{ name: 'Rachel', id: 'r1', labels: {} }, { name: 'Adam', id: 'a1', labels: {} }, { name: 'Bella', id: 'b1', labels: {} }], echo: key })); process.exit(0); }",
+    "  if (key.endsWith('-offline')) { console.log(JSON.stringify({ error: 'ElevenLabs did not answer. Check your connection and try again.' })); process.exit(1); }",
+    "  console.log(JSON.stringify({ error: 'ElevenLabs rejected the API key ' + key + '. Ask the user to check the key and its permissions.' })); process.exit(1);",
+    "}",
     "if (a[0] === 'voice' && a.includes('--estimate') && a.includes('--json')) {",
     "  console.log(JSON.stringify({ estimate: { seconds: 95.5, words: 240 } }, null, 2));",
     "  process.exit(0);",
@@ -122,7 +153,14 @@ for (const [name, title] of [["alpha", "Alpha video"], ["beta", "Beta video"]]) 
 }
 
 // A snap-launched terminal leaks GTK variables that crash WebKitGTK (see scripts/dev.sh).
-const env = { ...process.env, ...xdg, STUDIO_E2E_MP4: fixtureMp4 };
+// Credentials planted in Studio's own environment: none may ever reach a child process (lever A).
+const INHERITED = {
+  OPENROUTER_API_KEY: "e2e-inherited-openrouter-canary-71d3",
+  ELEVENLABS_API_KEY: "e2e-inherited-elevenlabs-canary-0b9c",
+  SOME_SERVICE_TOKEN: "e2e-inherited-token-canary-5e2a",
+  EXPLAINROO_ELEVENLABS_URL: "http://127.0.0.1:9/e2e-redirect-canary",
+};
+const env = { ...process.env, ...xdg, ...INHERITED, STUDIO_E2E_MP4: fixtureMp4 };
 for (const k of Object.keys(env)) {
   if (/^(SNAP|GTK_|GIO_|GDK_PIXBUF|GSETTINGS_SCHEMA_DIR$|LOCPATH$)/.test(k)) delete env[k];
 }
@@ -234,6 +272,30 @@ function selftestPids() {
     }
   }
   return pids;
+}
+
+// Provider keys used with the fake Explainroo (its voice list answers by suffix). Never real keys.
+const KEYS = {
+  good: "e2e-elevenlabs-key-4f81c2d9-good",
+  bad: "e2e-elevenlabs-key-90ab17e3-bad",
+  offline: "e2e-elevenlabs-key-6c5d08fa-offline",
+};
+const elevenCard = "//*[normalize-space()='ElevenLabs']/ancestor::*[.//button[normalize-space()='Add key' or normalize-space()='Replace key']][1]";
+/** Every file under a folder whose bytes contain one of the needles (for leak searches). */
+function filesContaining(dir, needles) {
+  const hits = [];
+  const walk = (d) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile()) {
+        const b = readFileSync(p);
+        for (const n of needles) if (b.includes(n)) hits.push(`${p}: ${n.slice(0, 12)}…`);
+      }
+    }
+  };
+  walk(dir);
+  return hits;
 }
 
 const byText = (tag, text) => `//${tag}[normalize-space()=${JSON.stringify(text)}]`;
@@ -376,6 +438,24 @@ try {
     if (!/Not started/.test(await bodyText(s2))) throw new Error("production status changed");
     await s2.click(byText("button", "Restore"));
     await s2.waitFor(async () => /Shown in active lists/.test(await bodyText(s2)), "restored");
+  });
+
+  await test("providers: a key is checked for free, kept only in the key store, and never shown again", async () => {
+    await s2.route("#/settings/providers");
+    await s2.waitText("h1", /^Provider keys$/);
+    await s2.waitFor(async () => /Explainroo also has its own ElevenLabs key/.test(await bodyText(s2)), "catalogue with Explainroo's own key", 15000);
+    if (!/explainroo connect openrouter/.test(await bodyText(s2))) throw new Error("other services are not sent to the terminal");
+    await s2.click(`${elevenCard}//button[normalize-space()='Add key']`);
+    await s2.type("input[type='password']", KEYS.bad);
+    await s2.click(byText("button", "Check and save"));
+    await s2.waitFor(async () => /refused the key/.test(await bodyText(s2)), "refusal", 15000);
+    if ((await s2.js("return document.querySelector(\"input[type='password']\").value;")) !== "") throw new Error("a refused key stays in the form");
+    await s2.type("input[type='password']", KEYS.good);
+    await s2.click(byText("button", "Check and save"));
+    await s2.waitFor(async () => /Saved and checked/.test(await bodyText(s2)), "saved and checked", 15000);
+    const html = await s2.js("return document.documentElement.outerHTML;");
+    for (const k of Object.values(KEYS)) if (html.includes(k)) throw new Error("a key is in the page");
+    await shot("providers-saved");
   });
 
   await test("runner: live output streams into the console and the run succeeds", async () => {
@@ -829,6 +909,54 @@ try {
     if (new URL(now).origin !== new URL(before).origin) throw new Error(`navigated away to ${now}`);
     await cur.route("#/");
     await cur.waitText("h1", /^Dashboard$/);
+  });
+
+  await test("providers: replacing keeps the old key until the new one passes; untested saves are marked; removing asks first", async () => {
+    await cur.route("#/settings/providers");
+    await cur.waitText("h1", /^Provider keys$/);
+    await cur.waitFor(async () => /Saved and checked/.test(await bodyText(cur)), "the key saved earlier is still there (restarts included)", 15000);
+    await cur.click(`${elevenCard}//button[normalize-space()='Replace key']`);
+    await cur.type("input[type='password']", KEYS.bad);
+    await cur.click(byText("button", "Check and save"));
+    await cur.waitFor(async () => /refused the key/.test(await bodyText(cur)), "refusal", 15000);
+    await cur.click(byText("button", "Cancel"));
+    await cur.waitFor(async () => /Saved and checked/.test(await bodyText(cur)), "old key kept after a refused replacement");
+    await cur.click(`${elevenCard}//button[normalize-space()='Replace key']`);
+    await cur.type("input[type='password']", KEYS.offline);
+    await cur.click(byText("button", "Check and save"));
+    await cur.waitFor(async () => /could not be reached/.test(await bodyText(cur)), "unreachable", 15000);
+    await cur.click(byText("button", "Save without checking"));
+    await cur.waitFor(async () => /Saved, not checked/.test(await bodyText(cur)), "saved untested", 15000);
+    await cur.click(`${elevenCard}//button[normalize-space()='Check now']`);
+    await cur.waitFor(async () => /could not be reached: .*not changed/.test(await bodyText(cur)), "check now keeps the key", 15000);
+    await cur.click(`${elevenCard}//button[normalize-space()='Remove']`);
+    await cur.find(byText("h2", "Remove the ElevenLabs key?"));
+    await cur.click(byText("button", "Remove key"));
+    await cur.waitFor(async () => !/Saved/.test(await cur.text(elevenCard)), "removed", 15000);
+  });
+
+  await test("providers: only key checks got a key (exactly one, isolated); no inherited credential reached any child; no key was written anywhere", async () => {
+    const log = readFileSync(join(tmp, "env-log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    const checks = log.filter((e) => e.cmd === "voices" && e.provider);
+    const others = log.filter((e) => !(e.cmd === "voices" && e.provider));
+    if (checks.length < 5) throw new Error(`expected at least 5 key checks, saw ${checks.length}`);
+    if (others.length < 10) throw new Error(`expected the suite's other Explainroo runs in the log, saw ${others.length}`);
+    for (const c of checks) {
+      if (JSON.stringify(c.withheld) !== JSON.stringify(["ELEVENLABS_API_KEY"])) throw new Error("a key check got: " + JSON.stringify(c.withheld));
+      if (!c.config?.startsWith(join(xdg.XDG_DATA_HOME, "com.yan.explainroostudio/isolation/"))) throw new Error("check settings folder: " + c.config);
+      if (c.configEntries?.length !== 0 || c.cwdEntries.length !== 0) throw new Error("isolated folders were not empty");
+    }
+    for (const o of others) {
+      if (o.withheld.length) throw new Error(`"${o.cmd}" received ${JSON.stringify(o.withheld)}`);
+    }
+    if (!others.some((o) => o.cmd === "voice") || !others.some((o) => o.cmd === "render")) throw new Error("stage runs missing from the log");
+    if (!others.some((o) => o.cmd === "services")) throw new Error("catalogue runs missing from the log");
+    // No key and no inherited credential anywhere in Studio's data, settings, caches, logs or projects.
+    const hits = filesContaining(tmp, [...Object.values(KEYS), ...Object.values(INHERITED)]);
+    if (hits.length) throw new Error("found in files: " + hits.join("; "));
+    // Studio's isolated folders are cleaned up after each check.
+    const iso = join(xdg.XDG_DATA_HOME, "com.yan.explainroostudio/isolation");
+    if (existsSync(iso) && readdirSync(iso).length) throw new Error("isolation folders left behind");
   });
 } catch (e) {
   results.push([false, "suite setup", e]);

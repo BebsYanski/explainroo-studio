@@ -60,6 +60,7 @@ pub fn spec(task: &str, cwd: &Path) -> Result<CommandSpec, AppError> {
         args: vec![SELFTEST_FLAG.into(), info.id.into()],
         cwd: cwd.to_path_buf(),
         env: vec![],
+        secret_env: vec![],
     })
 }
 

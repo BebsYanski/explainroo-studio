@@ -4,7 +4,25 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.14.0 (not a published release)._
+_Local build 0.15.0 (not a published release)._
+
+### Added (0.15.0)
+- **Settings › Provider keys** (Phase F.1):
+  - Add an ElevenLabs or Cartesia API key. Studio checks it for free (it lists the voices the key can use) and keeps it only if the check passes, in your operating system's key store: Secret Service / GNOME Keyring or KWallet on Linux, Credential Manager on Windows, Keychain on macOS.
+  - Replace a key (the old one stays until the new one passes), check it again, or remove it (asks first).
+  - If the provider can't be reached, you can choose to save the key marked as not checked.
+- The page shows each service's cost and what data leaves your computer, and whether Explainroo also has its own key. Studio never reads or changes Explainroo's key files.
+- Other services (OpenRouter, Blotato, YouTube, Buffer) are listed with the `explainroo connect` command to use in a terminal.
+- The Diagnostics report lists which keys are saved (names and states only).
+
+### Security (0.15.0)
+- **No plaintext keys.** A key is never written to Studio's database, logs, project files or settings. Without a secure key store, Studio refuses to keep keys.
+- **No unrelated credentials reach Explainroo.**
+  - Every process Studio starts no longer inherits credentials from Studio's own environment (`*_API_KEY`, `*_TOKEN`, Explainroo's credential variables, and the `EXPLAINROO_*_URL` address overrides).
+  - A key check passes exactly one key, and uses empty Studio-owned settings and working folders, so no `.env` file is consulted.
+  - This is a behaviour change: a key exported in the shell that launched Studio no longer reaches Studio's runs. Explainroo's own key file works as before.
+- **Exact-value redaction.** A run's own secrets are removed from everything it produces (console, saved log, run records, summaries, error messages) before anything is shown or stored. Long lines are never split inside a secret.
+- **Saving a key cannot spend money.** Only verified free checks use it; no stage receives a stored key; the paid-voice block and per-run confirmation are unchanged.
 
 ### Security (0.14.0)
 - **Application-wide Content Security Policy:**
