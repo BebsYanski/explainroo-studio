@@ -56,11 +56,29 @@ pub fn run() {
                 RunnerConfig::new(dir.join("logs")),
             )?;
             let cache = services::environment::EnvironmentCache::default();
+            // Provider keys (Phase F): only in the operating system's key store.
+            let vault = Arc::new(services::credentials::vault::Vault::new(
+                Arc::new(services::credentials::store::KeyringStore::new(
+                    services::credentials::store::SERVICE,
+                )),
+                database.clone(),
+            ));
+            // Empty folders for isolated Explainroo runs; leftovers of an interrupted run go.
+            let isolation = dir.join("isolation");
+            let _ = std::fs::remove_dir_all(&isolation);
+            let stage_keys = Arc::new(services::credentials::stage_keys::StageKeys::new(
+                vault.clone(),
+                isolation.clone(),
+            ));
+            app.manage(vault);
+            app.manage(commands::providers::IsolationDir(isolation));
+            app.manage(stage_keys.clone());
             let batches = Batches::new(
                 database.clone(),
                 Arc::new(commands::batches::AppLauncher {
                     db: database.clone(),
                     cache: cache.clone(),
+                    keys: stage_keys,
                     runner: runner.clone(),
                 }),
                 Arc::new(commands::batches::TauriBatchObserver(app.handle().clone())),
@@ -77,17 +95,7 @@ pub fn run() {
                 dir.join("cache").join("thumbnails"),
             )));
             app.manage(Arc::new(services::assets::DetailsCache::default()));
-            // Provider keys (Phase F.1): only in the operating system's key store.
-            app.manage(Arc::new(services::credentials::vault::Vault::new(
-                Arc::new(services::credentials::store::KeyringStore::new(
-                    services::credentials::store::SERVICE,
-                )),
-                database.clone(),
-            )));
-            // Empty folders for isolated Explainroo runs; leftovers of an interrupted run go.
-            let isolation = dir.join("isolation");
-            let _ = std::fs::remove_dir_all(&isolation);
-            app.manage(commands::providers::IsolationDir(isolation));
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -157,7 +165,8 @@ pub fn run() {
             commands::providers::save_provider_key,
             commands::providers::check_provider_key,
             commands::providers::remove_provider_key,
-            commands::providers::credential_summary
+            commands::providers::credential_summary,
+            commands::providers::list_provider_voices
         ])
         .build(context)
         .expect("error while building tauri application")

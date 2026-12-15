@@ -4,8 +4,10 @@
 
 use crate::db::{AppError, Db};
 use crate::services::batch::Batches;
+use crate::services::credentials::stage_keys::{self, KeyPlan, StageKeys};
 use crate::services::environment::{self, EnvironmentCache, EnvironmentReport, ExplainrooState};
 use crate::services::projects::detail;
+use crate::services::providers;
 use crate::services::runner::{CommandSpec, RunExtras, RunRecord, Runner};
 use crate::services::stages::history::{self as explainroo_history, Spend};
 use crate::services::stages::preflight::{self, ACK_VERSION_KEY, PreflightReport};
@@ -78,11 +80,13 @@ pub(super) struct Prepared {
     project_dir: PathBuf,
     env: EnvironmentReport,
     args: Vec<String>,
+    plan: KeyPlan,
 }
 
 pub(super) async fn prepare(
     db: &Db,
     cache: &EnvironmentCache,
+    keys: &Arc<StageKeys>,
     runner: &Runner,
     project_id: i64,
     stage_id: &str,
@@ -125,6 +129,12 @@ pub(super) async fn prepare(
         .into_iter()
         .find(|r| r.stage == format!("{STAGE_PREFIX}check"))
         .map(|r| (r.id, r.status, r.summary.unwrap_or_default()));
+    let plan = {
+        let (keys, er) = (keys.clone(), providers::explainroo_from(&env));
+        tauri::async_runtime::spawn_blocking(move || keys.plan(er.as_ref()))
+            .await
+            .map_err(|e| AppError::Invalid(format!("key check failed: {e}")))?
+    };
     let report = preflight::evaluate(&preflight::Inputs {
         stage,
         options,
@@ -137,6 +147,7 @@ pub(super) async fn prepare(
         external: &external,
         command,
         latest_check,
+        keys: &plan,
     });
     Ok(Prepared {
         report,
@@ -144,13 +155,16 @@ pub(super) async fn prepare(
         project_dir,
         env,
         args,
+        plan,
     })
 }
 
 #[tauri::command]
+#[expect(clippy::too_many_arguments, reason = "five of them are Tauri state")]
 pub async fn preflight_stage(
     db: State<'_, Db>,
     cache: State<'_, EnvironmentCache>,
+    keys: State<'_, Arc<StageKeys>>,
     runner: State<'_, Arc<Runner>>,
     batches: State<'_, Arc<Batches>>,
     project_id: i64,
@@ -158,7 +172,7 @@ pub async fn preflight_stage(
     options: Option<Vec<String>>,
 ) -> Result<PreflightReport, AppError> {
     let options = options.unwrap_or_default();
-    let mut report = prepare(&db, &cache, &runner, project_id, &stage, &options)
+    let mut report = prepare(&db, &cache, &keys, &runner, project_id, &stage, &options)
         .await?
         .report;
     if batches.is_open(project_id) {
@@ -203,6 +217,7 @@ const BATCH_OPEN: &str = "An automatic run is open for this project. Finish or e
 pub async fn start_stage(
     db: State<'_, Db>,
     cache: State<'_, EnvironmentCache>,
+    keys: State<'_, Arc<StageKeys>>,
     runner: State<'_, Arc<Runner>>,
     batches: State<'_, Arc<Batches>>,
     project_id: i64,
@@ -218,7 +233,7 @@ pub async fn start_stage(
         confirmed: confirmed.unwrap_or_default(),
         batch_id: None,
     };
-    launch(&db, &cache, &runner, request).await
+    launch(&db, &cache, &keys, &runner, request).await
 }
 
 pub(super) struct Launch {
@@ -235,6 +250,7 @@ pub(super) struct Launch {
 pub(super) async fn launch(
     db: &Db,
     cache: &EnvironmentCache,
+    keys: &Arc<StageKeys>,
     runner: &Arc<Runner>,
     request: Launch,
 ) -> Result<RunRecord, AppError> {
@@ -250,7 +266,7 @@ pub(super) async fn launch(
             "Running the {stage} stage from Studio is not available yet."
         )));
     }
-    let p = prepare(db, cache, runner, project_id, &stage, &options).await?;
+    let p = prepare(db, cache, keys, runner, project_id, &stage, &options).await?;
     if !p.report.ready {
         let reasons: Vec<String> = p
             .report
@@ -301,13 +317,47 @@ pub(super) async fn launch(
     if let Some(chrome) = db.all_settings()?.get("chrome_path") {
         env.push(("EXPLAINROO_CHROME".into(), chrome.clone()));
     }
+    // Isolation (PHASE_F_DESIGN 12.1, lever D): no .env file may supply a key to a Studio run.
+    let mut key_notes = Vec::new();
+    if p.plan.isolation == Some(true) {
+        env.push((
+            providers::ENV_FILES_SWITCH.0.into(),
+            providers::ENV_FILES_SWITCH.1.into(),
+        ));
+        key_notes.push(
+            "Isolated run: Explainroo reads no .env key files (EXPLAINROO_ENV_FILES=0)."
+                .to_string(),
+        );
+    }
+    // A stored key goes only to a run that may buy from its provider; preflight has already
+    // required isolation, the key and the cost confirmation.
+    let mut secret_env = Vec::new();
+    if p.report.cost.may_spend {
+        for provider in &p.report.cost.providers {
+            if let Some(var) = stage_keys::stage_env(provider) {
+                let vault = keys.vault.clone();
+                let secret = tauri::async_runtime::spawn_blocking(move || vault.load(var))
+                    .await
+                    .map_err(|e| AppError::Invalid(format!("key store read failed: {e}")))?
+                    .map_err(AppError::Invalid)?
+                    .ok_or_else(|| {
+                        AppError::Invalid(format!(
+                            "The {provider} key is no longer in the key store. Add it again in Settings › Provider keys."
+                        ))
+                    })?;
+                key_notes.push(format!(
+                    "Key passed to this run only: {var} (from your key store; never shown or logged)."
+                ));
+                secret_env.push((var.to_string(), secret));
+            }
+        }
+    }
     let spec = CommandSpec {
         program: PathBuf::from(&node),
         args,
         cwd: p.project_dir.clone(),
         env,
-        // F.1: stages never receive a stored credential (PHASE_F_DESIGN 12.4).
-        secret_env: vec![],
+        secret_env,
     };
 
     let scene_ids = std::fs::read_to_string(p.project_dir.join("script.md"))
@@ -347,6 +397,7 @@ pub(super) async fn launch(
     if p.report.confirmations.iter().any(|c| c.code == "maySpend") {
         notes.push("You confirmed that this run may buy speech.".to_string());
     }
+    notes.extend(key_notes);
     let mode = if batch_id.is_some() {
         "automatic"
     } else {

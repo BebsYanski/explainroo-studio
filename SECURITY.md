@@ -34,6 +34,7 @@ Explainroo Studio is a local desktop app. Details are in [docs/ARCHITECTURE.md](
   - A key is checked only with a free command, and it is passed to that one process with nothing else.
   - Processes Studio starts never inherit credentials from Studio's own environment.
   - Every run's exact secrets are removed from its output before anything is shown or stored.
+- **Stage runs (since 0.16.0):** with an Explainroo that supports `EXPLAINROO_ENV_FILES=0`, no `.env` file can supply a key to a run Studio starts. A stored key goes only to a run that uses its provider, and only after the paid-voice permission and the per-run confirmation.
 
 ## Known limits
 

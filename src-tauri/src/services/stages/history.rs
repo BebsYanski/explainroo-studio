@@ -21,6 +21,8 @@ pub struct Spend {
     pub open_jobs: u64,
     /// Renders recorded in history.
     pub versions: u64,
+    /// Characters bought per provider (per-character voices such as ElevenLabs), sorted by name.
+    pub characters: Vec<(String, u64)>,
 }
 
 /// Parses `history --json`. Missing numbers are an error, never a zero.
@@ -46,6 +48,19 @@ pub fn parse_spend(v: &Value) -> Result<Spend, String> {
             .and_then(|o| o.as_array())
             .map(|a| a.len() as u64)
             .unwrap_or(0),
+        characters: {
+            let mut c: Vec<(String, u64)> = s
+                .get("characters")
+                .and_then(|c| c.as_object())
+                .map(|o| {
+                    o.iter()
+                        .filter_map(|(k, n)| Some((k.clone(), n.as_u64()?)))
+                        .collect()
+                })
+                .unwrap_or_default();
+            c.sort();
+            c
+        },
         versions: v
             .get("versions")
             .and_then(|o| o.as_array())
@@ -95,11 +110,15 @@ mod tests {
 
     #[test]
     fn parses_spend_and_refuses_incomplete_output() {
-        let v = json!({"open": [{"id": "a"}], "spend": {"usd": 1.25, "attempts": 3, "unknown_price": 1, "may_have_cost_usd": 0.1, "characters": {}}, "versions": [{}, {}], "jobs": []});
+        let v = json!({"open": [{"id": "a"}], "spend": {"usd": 1.25, "attempts": 3, "unknown_price": 1, "may_have_cost_usd": 0.1, "characters": {"elevenlabs": 42, "cartesia": 7}}, "versions": [{}, {}], "jobs": []});
         let s = parse_spend(&v).unwrap();
         assert_eq!(
             (s.usd, s.attempts, s.unknown_price, s.open_jobs, s.versions),
             (1.25, 3, 1, 1, 2)
+        );
+        assert_eq!(
+            s.characters,
+            [("cartesia".to_string(), 7), ("elevenlabs".to_string(), 42)]
         );
         assert!(parse_spend(&json!({"spend": {"usd": 0}})).is_err());
         assert!(parse_spend(&json!({})).is_err());

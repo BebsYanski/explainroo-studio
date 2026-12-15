@@ -95,7 +95,7 @@ export default function SettingsPage() {
           <CardHeader
             title="Provider keys"
             icon={<KeyRound size={16} />}
-            description="Keys for ElevenLabs and Cartesia, kept in your operating system's key store (never in plain text). Saving a key does not allow spending: paid voices stay blocked or confirmed as set above."
+            description="Keys for ElevenLabs and Cartesia, kept in your operating system's key store (never in plain text). A key never allows spending on its own: paid voices stay blocked, or confirmed per run, as set above."
             actions={
               <Link to="/settings/providers" className="text-xs text-accent hover:underline">
                 Manage keys

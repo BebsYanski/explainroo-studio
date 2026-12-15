@@ -32,6 +32,11 @@ export function ItemList({ items, kind, onAcknowledge }: { items: PreflightItem[
               Open Settings
             </Link>
           )}
+          {i.action === "providers" && (
+            <Link to="/settings/providers" className="shrink-0 text-accent hover:underline">
+              Open Provider keys
+            </Link>
+          )}
           {i.action === "acknowledgeVersion" && onAcknowledge && (
             <button type="button" onClick={onAcknowledge} className="shrink-0 text-accent hover:underline">
               Acknowledge

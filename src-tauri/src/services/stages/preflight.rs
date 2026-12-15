@@ -49,6 +49,16 @@ pub struct Inputs<'a> {
     pub command: Vec<String>,
     /// The latest Check run of this project: (run id, status, summary).
     pub latest_check: Option<(i64, crate::services::runner::RunStatus, String)>,
+    /// Stored keys and whether Explainroo can be isolated from its `.env` files (Phase F.2).
+    pub keys: &'a crate::services::credentials::stage_keys::KeyPlan,
+}
+
+fn provider_name(id: &str) -> String {
+    match id {
+        "elevenlabs" => "ElevenLabs".into(),
+        "cartesia" => "Cartesia".into(),
+        other => other.to_string(),
+    }
 }
 
 fn item(code: &'static str, message: impl Into<String>, action: Option<&'static str>) -> Item {
@@ -237,6 +247,35 @@ pub fn evaluate(i: &Inputs<'_>) -> PreflightReport {
             ));
         }
     }
+    // Keys (Phase F.2): a Studio run may use only a key Studio passes it, and only when Explainroo
+    // is proven to ignore its .env files for that run. Never relaxes the cost gate above.
+    if cost.may_spend {
+        for p in &cost.providers {
+            let name = provider_name(p);
+            if crate::services::credentials::stage_keys::stage_env(p).is_none() {
+                blockers.push(item(
+                    "providerNotInStudio",
+                    format!("Studio does not pass keys for {name} yet, and runs started in Studio never use Explainroo's own key files. Run this stage in a terminal for now."),
+                    None,
+                ));
+            } else if i.keys.isolation != Some(true) {
+                blockers.push(item(
+                    "isolationUnsupported",
+                    "The installed Explainroo cannot be told to ignore its .env key files (EXPLAINROO_ENV_FILES), so Studio will not run a paid voice with it: another key could enter the run. Update Explainroo, or run this stage in a terminal.",
+                    Some("diagnostics"),
+                ));
+            } else if !i.keys.keys.iter().any(|k| k == p) {
+                blockers.push(item(
+                    "keyMissing",
+                    match &i.keys.store_error {
+                        Some(e) => format!("This project's voice is {name}, and Studio could not read the key store: {e}"),
+                        None => format!("This project's voice is {name}. Add your {name} key in Settings › Provider keys. Runs started in Studio never use Explainroo's own key files."),
+                    },
+                    Some("providers"),
+                ));
+            }
+        }
+    }
     for o in i.options {
         if let Some(text) = s
             .options
@@ -317,6 +356,7 @@ mod tests {
         scan: ScanResult,
         active: Option<i64>,
         check: Option<(i64, crate::services::runner::RunStatus, String)>,
+        keys: crate::services::credentials::stage_keys::KeyPlan,
     }
 
     fn fx() -> Fx {
@@ -337,6 +377,11 @@ mod tests {
             },
             active: None,
             check: None,
+            keys: crate::services::credentials::stage_keys::KeyPlan {
+                isolation: Some(true),
+                keys: vec!["elevenlabs".into()],
+                store_error: None,
+            },
         }
     }
 
@@ -353,6 +398,7 @@ mod tests {
             external: &f.scan,
             command: vec!["node".into()],
             latest_check: f.check.clone(),
+            keys: &f.keys,
         })
     }
 
@@ -407,7 +453,7 @@ mod tests {
     #[test]
     fn paid_voices_are_blocked_by_default_and_need_confirmation_when_allowed() {
         let mut f = fx();
-        f.video = json!({"voice": {"provider": "cartesia"}});
+        f.video = json!({"voice": {"provider": "elevenlabs", "id": "v1"}});
         assert!(run(&f, "estimate", &[]).ready, "estimate never buys speech");
         let r = run(&f, "render", &[]);
         assert_eq!(codes(&r.blockers), ["paidVoiceBlocked"]);
@@ -416,6 +462,52 @@ mod tests {
         let r = run(&f, "render", &[]);
         assert!(r.ready);
         assert_eq!(codes(&r.confirmations), ["maySpend"]);
+    }
+
+    #[test]
+    fn a_paid_voice_runs_in_studio_only_with_isolation_and_a_studio_key_and_never_skips_the_gate() {
+        let mut f = fx();
+        f.video = json!({"voice": {"provider": "elevenlabs", "id": "v1"}});
+        f.settings.insert(ALLOW_PAID_KEY.into(), "true".into());
+        // Everything in place: still the per-run confirmation.
+        let r = run(&f, "voice", &[]);
+        assert!(r.ready);
+        assert_eq!(codes(&r.confirmations), ["maySpend"]);
+        // A key alone never lifts the paid-voice block.
+        f.settings.insert(ALLOW_PAID_KEY.into(), "false".into());
+        assert_eq!(codes(&run(&f, "voice", &[]).blockers), ["paidVoiceBlocked"]);
+        f.settings.insert(ALLOW_PAID_KEY.into(), "true".into());
+        // No Studio key: Explainroo's own key files are never a fallback.
+        f.keys.keys.clear();
+        let r = run(&f, "voice", &[]);
+        assert_eq!(codes(&r.blockers), ["keyMissing"]);
+        assert_eq!(r.blockers[0].action, Some("providers"));
+        // Isolation not supported, or unknown: blocked, whatever the key.
+        f.keys.keys = vec!["elevenlabs".into()];
+        for iso in [Some(false), None] {
+            f.keys.isolation = iso;
+            assert_eq!(
+                codes(&run(&f, "voice", &[]).blockers),
+                ["isolationUnsupported"],
+                "{iso:?}"
+            );
+        }
+        f.keys.isolation = Some(true);
+        // Cartesia (later step) and unknown providers: not from Studio.
+        for provider in ["cartesia", "newvendor"] {
+            f.video = json!({"voice": {"provider": provider, "id": "v1"}});
+            assert_eq!(
+                codes(&run(&f, "voice", &[]).blockers),
+                ["providerNotInStudio"],
+                "{provider}"
+            );
+        }
+        // Stages that never buy speech need no key, and free voices need none either.
+        f.keys.keys.clear();
+        f.video = json!({"voice": {"provider": "elevenlabs", "id": "v1"}});
+        assert!(run(&f, "estimate", &[]).ready);
+        f.video = json!({"voice": "af_heart"});
+        assert!(run(&f, "voice", &[]).ready);
     }
 
     #[test]

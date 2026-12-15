@@ -31,6 +31,7 @@ Last updated: 2026-12-15, application-wide CSP. Governing brief: `CLAUDE.md` (re
 | D.2 Asset browser (read-only) | Done (0.13.0) | see below |
 | Application-wide Content Security Policy | Done (0.14.0) | see below |
 | F.1 Provider key vault (OS key store, isolation, redaction) | Done (0.15.0) | see below |
+| F.2 ElevenLabs through Studio | Implemented (0.16.0); real test pending owner steps | see below |
 
 ## Takeover audit (2026-12-03)
 **Implemented and working:** Tauri 2 + React 19 + TS + Vite 8 + Tailwind 4; Rust-owned SQLite (rusqlite, WAL, `user_version` migrations, schema v2); settings allowlist; read-only scanner (no symlinks, depth 8, caps, skip lists); import with canonical paths and `ON CONFLICT DO NOTHING`; detail page; display-name rename, archive flag, note; `missing` flag; native folder pickers in Rust (UI never supplies paths to register).
@@ -169,15 +170,44 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
 
   Both were blocked by the session's permission rules. Migration 7 only adds a table and is covered by the migration-chain tests; the E2E suite launched the same release binary.
 
+## F.1 verification completed (2026-12-15)
+- **Migration rehearsal** on a copy of the owner's real `studio.db` (with its WAL), through Studio's own `db::open` (`rehearse_migration_on_a_copy`, which refuses the real data folder):
+  - schema 6 → 7, with a pre-upgrade backup `studio-v6-….db` written;
+  - every table's row count identical (7 projects, 20 runs, 34 verifications, 1 scan root, 7 settings), and the projects unchanged;
+  - integrity `ok`;
+  - the original database and WAL checksums unchanged.
+- **CI key store proof:** each test writes a marker only when it really ran, and the step fails without one. The job summary names the store per platform.
+
+## F.2 ElevenLabs through Studio (2026-12-15, 0.16.0)
+- **Explainroo change:**
+  - separate clone `../explainroo-env-only`, branch `studio-env-only`, commit `5ebd7a4`, not merged;
+  - patch in `docs/proposals/EXPLAINROO_ENV_ONLY.patch`;
+  - Explainroo suite: 890 passed, 6 skipped, 4 failed (the same 4 fail on the unchanged code, for environment reasons); its 6 new tests pass.
+- **Studio:**
+  - isolation probe by behaviour;
+  - the switch on every stage run;
+  - the ElevenLabs key injected only into paid ElevenLabs runs;
+  - preflight blockers (`isolationUnsupported`, `keyMissing`, `providerNotInStudio`);
+  - the voice list;
+  - characters in spend.
+- **Tests:** Rust 188, frontend 134, E2E 35/35. The new E2E test covers:
+  - a paid run blocked without a key;
+  - the per-run confirmation required;
+  - refusal by an Explainroo without the switch;
+  - the run gets exactly `ELEVENLABS_API_KEY` with `.env` files off;
+  - the key redacted from the run's output.
+
+  The suite audit confirms every other run got no credential and every stage run had the switch.
+- **Real isolation probe, read-only:** production checkout unsupported; patched clone supported.
+- **Scratch project for the single real test:**
+  - made with `explainroo init` at `../studio-scratch/elevenlabs-first-test`;
+  - one scene, one sentence of 66 characters;
+  - voice still Kokoro until the owner sets the ElevenLabs voice.
+- **No provider call has been made.**
+
 ## Next step
-Owner review of F.1. F.2 (ElevenLabs voice through Studio) and any real provider call wait for explicit approval.
+The owner:
+1. reviews the Explainroo patch and approves merging it into the production checkout;
+2. installs 0.16.0 and saves the ElevenLabs key in Provider keys.
 
-## History (pre-takeover verification notes)
-
-## M3.1 verification (2026-11-25)
-`cargo check` and `npm run build` pass. Scan of `videos/`: 25 found, 76 folders visited, 0 symlinks, 0 depth-limited. Select all = candidates minus templates minus registered. Import, rescan (no duplicates), scan-root removal (projects kept) and rejection toast verified in the app. `user_version` = 2. `find -newermt/-newerct` over `videos/` found nothing modified today; Explainroo repo status clean.
-
-## M3.2 verification (2026-11-28)
-`cargo check` and `npm run build` pass. Detail page for rust-chapter-3 verified by screenshot (video.json summary, on-disk list). Registered projects (5) unmodified since 2026-11-26 (find -newermt/-newerct); other changes under videos/ were the owner's manual work in an unregistered project. Registered: jira-beginners-guide, rust-chapter-3, ocpp-network, ocpp-offline, and the copper-and-code `_template` (archive it to hide it).
-Not yet verified in the app: Open folder, rename (folder must not be renamed), archive/restore, saving a note, paid-voice hint on other projects.
-Owner works manually with Explainroo in parallel: see the ARCHITECTURE addendum (preflight process detection, status via history --json).
+Then the single real test runs on the scratch project.

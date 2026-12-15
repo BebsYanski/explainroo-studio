@@ -89,6 +89,11 @@ impl Vault {
         self.store.status()
     }
 
+    /// Whether a key is stored, without reading it (no access prompt).
+    pub fn exists(&self, env: &str) -> Result<bool, String> {
+        self.store.exists(env).map_err(|e| e.message())
+    }
+
     /// Reads a stored key for one operation (a check). `None` when not set.
     pub fn load(&self, env: &str) -> Result<Option<Secret>, String> {
         self.store.get(env).map_err(|e| e.message())

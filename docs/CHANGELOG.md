@@ -4,7 +4,26 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.15.0 (not a published release)._
+_Local build 0.16.0 (not a published release)._
+
+### Added (0.16.0)
+- **ElevenLabs voices through Studio (Phase F.2).**
+  - A project whose voice is ElevenLabs can make its narration from Studio with the key saved in Settings › Provider keys.
+  - Only when you have allowed paid voices and confirmed that run, as before.
+  - Only when Explainroo can be kept from reading its own key files.
+- **Provider keys › Voices** lists the voices your ElevenLabs key may use (free) and copies the setting to paste into a project's `video.json`.
+- The project's spend line shows the characters bought per provider.
+
+### Security (0.16.0)
+- **Stage runs are isolated from `.env` key files.** When the installed Explainroo supports `EXPLAINROO_ENV_FILES=0`, every stage run Studio starts uses it, so no project, source-checkout or settings `.env` file can supply a key.
+- **A stored key goes only to the run that needs it,** and is removed exactly from its console, log and records.
+- **Paid voices are refused in Studio when:**
+  - Explainroo lacks the switch;
+  - there is no Studio key;
+  - the voice is from a provider Studio does not handle yet (Cartesia).
+
+  Terminal runs are unaffected.
+- **Behaviour change:** with an Explainroo that supports the switch, runs started in Studio no longer read settings from Explainroo's settings file (such as `EXPLAINROO_ESPEAK`). English with Kokoro needs none.
 
 ### Added (0.15.0)
 - **Settings › Provider keys** (Phase F.1):

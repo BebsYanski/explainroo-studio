@@ -8,7 +8,7 @@ use crate::db::{AppError, Db};
 use crate::services::credentials::vault::{CheckResult, KeyState, Saved, Vault};
 use crate::services::credentials::{Secret, parse_key};
 use crate::services::environment::{EnvironmentCache, ExplainrooState, child_path};
-use crate::services::providers::{self, Catalogue, CheckOutcome, Explainroo};
+use crate::services::providers::{self, Catalogue, CheckOutcome, Explainroo, Voice};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -360,4 +360,26 @@ pub async fn credential_summary(vault: State<'_, Arc<Vault>>) -> Result<Vec<Stri
         }
     })
     .await
+}
+
+/// The voices the stored key may use, for choosing a project's voice (free; names and ids only).
+#[tauri::command]
+pub async fn list_provider_voices(
+    db: State<'_, Db>,
+    cache: State<'_, EnvironmentCache>,
+    vault: State<'_, Arc<Vault>>,
+    isolation: State<'_, IsolationDir>,
+    provider_id: String,
+) -> Result<Vec<Voice>, AppError> {
+    let (er, check, name) = checked_service(&db, &cache, &isolation.0, &provider_id).await?;
+    let vault = vault.inner().clone();
+    let dir = isolation.0.clone();
+    blocking(move || {
+        let key = vault
+            .load(check.env)?
+            .ok_or_else(|| format!("No {name} key is saved in your key store."))?;
+        providers::list_voices(&er, &dir, check.provider, &key)
+    })
+    .await?
+    .map_err(AppError::Invalid)
 }

@@ -332,7 +332,7 @@ export interface StagesView {
   explainrooVersion: string;
   stages: StageRow[];
 }
-export type PreflightAction = "diagnostics" | "acknowledgeVersion" | "settings";
+export type PreflightAction = "diagnostics" | "acknowledgeVersion" | "settings" | "providers";
 export interface PreflightItem {
   code: string;
   message: string;
@@ -403,6 +403,8 @@ export interface Spend {
   mayHaveCostUsd: number;
   openJobs: number;
   versions: number;
+  /** Characters bought per provider, as [provider, count]. */
+  characters: [string, number][];
 }
 export const getProjectSpend = (projectId: number) => invoke<Spend>("get_project_spend", { projectId });
 
@@ -624,3 +626,9 @@ export const saveProviderKey = (providerId: string, key: string, saveUntested: b
 export const checkProviderKey = (providerId: string) => invoke<KeyReply>("check_provider_key", { providerId });
 export const removeProviderKey = (providerId: string) => invoke<void>("remove_provider_key", { providerId });
 export const credentialSummary = () => invoke<string[]>("credential_summary");
+export interface ProviderVoice {
+  name: string;
+  id: string;
+  labels: string[];
+}
+export const listProviderVoices = (providerId: string) => invoke<ProviderVoice[]>("list_provider_voices", { providerId });

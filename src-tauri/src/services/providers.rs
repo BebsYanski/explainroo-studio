@@ -344,21 +344,22 @@ pub fn classify(code: Option<i32>, timed_out: bool, stdout: &str, stderr: &str) 
     }
 }
 
-/// Runs the allow-listed free check for `provider` with exactly this key, isolated from every
+/// Runs the allow-listed free command for `provider` with exactly this key, isolated from every
 /// `.env` file (empty settings folder, empty working folder, inherited credentials scrubbed).
-pub fn check_key(
+/// Output comes back with the key already removed.
+fn run_free_check(
     er: &Explainroo,
     isolation: &Path,
     provider: &str,
     key: &Secret,
-) -> Result<CheckOutcome, String> {
+) -> Result<probe::ProbeOutput, String> {
     let check = free_check(provider).ok_or("Studio has no free check for this service.")?;
     let scratch = Scratch::new(isolation)?;
     let entry = er.entry.to_str().ok_or("bad Explainroo path")?.to_string();
     let mut args: Vec<&str> = vec![&entry];
     args.extend_from_slice(check.args);
     let config = scratch.config().display().to_string();
-    let out = probe::run_with_secrets(
+    probe::run_with_secrets(
         &Probe {
             program: &er.node,
             args: &args,
@@ -369,8 +370,133 @@ pub fn check_key(
         },
         &[(check.env, key)],
     )
-    .map_err(|e| format!("Explainroo could not be started ({e}). Check Settings › Diagnostics."))?;
+    .map_err(|e| format!("Explainroo could not be started ({e}). Check Settings › Diagnostics."))
+}
+
+/// Checks a key with the free voice list.
+pub fn check_key(
+    er: &Explainroo,
+    isolation: &Path,
+    provider: &str,
+    key: &Secret,
+) -> Result<CheckOutcome, String> {
+    let out = run_free_check(er, isolation, provider, key)?;
     Ok(classify(out.code, out.timed_out, &out.stdout, &out.stderr))
+}
+
+/// One voice the key may use (names and ids are not secret).
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Voice {
+    pub name: String,
+    pub id: String,
+    pub labels: Vec<String>,
+}
+
+pub fn parse_voices(stdout: &str) -> Vec<Voice> {
+    stdout
+        .find('{')
+        .and_then(|i| serde_json::from_str::<Value>(stdout[i..].trim()).ok())
+        .and_then(|v| v.get("voices").and_then(Value::as_array).cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|v| {
+            Some(Voice {
+                name: text(v, "name")?,
+                id: text(v, "id")?,
+                labels: v
+                    .get("labels")
+                    .and_then(Value::as_object)
+                    .map(|o| {
+                        o.iter()
+                            .filter_map(|(k, x)| x.as_str().map(|x| format!("{k}: {x}")))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+/// The voices a stored key may use (the same free, isolated command as the check).
+pub fn list_voices(
+    er: &Explainroo,
+    isolation: &Path,
+    provider: &str,
+    key: &Secret,
+) -> Result<Vec<Voice>, String> {
+    let out = run_free_check(er, isolation, provider, key)?;
+    match classify(out.code, out.timed_out, &out.stdout, &out.stderr) {
+        CheckOutcome::Accepted { .. } => Ok(parse_voices(&out.stdout)),
+        CheckOutcome::Refused { message }
+        | CheckOutcome::Unreachable { message }
+        | CheckOutcome::Failed { message } => Err(message),
+    }
+}
+
+/// Builds the invocation from the environment report (None when Explainroo or Node is missing).
+pub fn explainroo_from(
+    env: &crate::services::environment::EnvironmentReport,
+) -> Option<Explainroo> {
+    use crate::services::environment::{ExplainrooState, child_path};
+    if !matches!(env.explainroo.status.state, ExplainrooState::Found) {
+        return None;
+    }
+    let root = env.explainroo.status.path.as_deref()?;
+    let node = PathBuf::from(env.tools.iter().find(|t| t.id == "node")?.path.clone()?);
+    Some(Explainroo {
+        path_env: child_path(&node),
+        entry: Path::new(root).join("bin/explainroo.js"),
+        node,
+    })
+}
+
+/// The switch that makes Explainroo read keys and settings from the environment only
+/// (proposals/EXPLAINROO_ENV_ONLY.md). Studio sets it on every stage run when supported.
+pub const ENV_FILES_SWITCH: (&str, &str) = ("EXPLAINROO_ENV_FILES", "0");
+
+/// Whether this Explainroo honours `EXPLAINROO_ENV_FILES=0`, proven by behaviour rather than by a
+/// version number: an empty Studio-owned settings folder gets a `.env` with a dummy ElevenLabs
+/// value (not a key), and `services voice --json` runs offline with the switch. If Explainroo
+/// still reports ElevenLabs as connected, it read the file, so the switch is not supported.
+pub fn probe_isolation(er: &Explainroo, isolation: &Path) -> Result<bool, String> {
+    let scratch = Scratch::new(isolation)?;
+    std::fs::write(
+        scratch.config().join(".env"),
+        "ELEVENLABS_API_KEY=studio-isolation-probe-not-a-key\n",
+    )
+    .map_err(|e| format!("could not prepare the isolation check: {e}"))?;
+    let entry = er.entry.to_str().ok_or("bad Explainroo path")?;
+    let out = probe::run(&Probe {
+        program: &er.node,
+        args: &[entry, "services", "voice", "--json"],
+        cwd: Some(&scratch.work()),
+        path_env: Some(er.path_env.clone()),
+        extra_env: vec![
+            (
+                "EXPLAINROO_CONFIG".into(),
+                scratch.config().display().to_string(),
+            ),
+            (ENV_FILES_SWITCH.0.into(), ENV_FILES_SWITCH.1.into()),
+            ("EXPLAINROO_OFFLINE".into(), "1".into()),
+        ],
+        timeout: Duration::from_secs(30),
+    })
+    .map_err(|e| format!("Explainroo could not be started ({e})"))?;
+    if out.timed_out || out.code != Some(0) {
+        return Err("Explainroo did not answer the isolation check.".into());
+    }
+    let c = parse_catalogue(&out.stdout)?;
+    match c
+        .services
+        .iter()
+        .find(|s| s.id == "elevenlabs")
+        .and_then(|s| s.explainroo_has_key)
+    {
+        Some(false) => Ok(true),
+        Some(true) => Ok(false),
+        None => Err("Explainroo's service list has no ElevenLabs entry.".into()),
+    }
 }
 
 #[cfg(test)]

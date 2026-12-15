@@ -173,7 +173,16 @@ const mode = fs.existsSync(path.join(here, 'mode')) ? fs.readFileSync(path.join(
 if (args[0] === 'services') {
   if (mode === 'old') { console.log(JSON.stringify({ error: 'unknown command "services"' })); process.exit(1); }
   if (mode === 'garbage') { console.log('not json {'); process.exit(0); }
-  process.stdout.write(fs.readFileSync(path.join(here, 'services.json'), 'utf8'));
+  // Like Explainroo: connected = the environment, else (unless EXPLAINROO_ENV_FILES=0 is honoured)
+  // the settings folder's .env. Mode 'no-switch' is an Explainroo without the switch.
+  const doc = JSON.parse(fs.readFileSync(path.join(here, 'services.json'), 'utf8'));
+  const cfgEnv = cfg && fs.existsSync(path.join(cfg, '.env')) ? fs.readFileSync(path.join(cfg, '.env'), 'utf8') : '';
+  const filesOff = process.env.EXPLAINROO_ENV_FILES === '0' && mode !== 'no-switch';
+  for (const s of doc.services) if (s.connected !== undefined) {
+    const v = s.setup.env[0];
+    s.connected = !!process.env[v] || (!filesOff && cfgEnv.includes(v + '='));
+  }
+  console.log(JSON.stringify(doc));
   process.exit(0);
 }
 if (args[0] === 'voices') {
@@ -354,4 +363,104 @@ fn the_catalogue_runs_offline_without_credentials_and_reports_old_or_broken_expl
             .contains("could not be started")
     );
     assert!(empty_dir(&f.iso));
+}
+
+#[test]
+fn isolation_support_is_proven_by_behaviour_not_by_version() {
+    let Some(f) = fake() else { return };
+    assert_eq!(probe_isolation(&f.er, &f.iso), Ok(true));
+    let r = report(&f, "services");
+    assert_eq!(r["args"], json!(["services", "voice", "--json"]));
+    assert!(names(&r).contains(&"EXPLAINROO_ENV_FILES".to_string()));
+    assert!(
+        names(&r).iter().all(|n| !is_withheld(n)),
+        "no credential in the probe"
+    );
+    std::fs::write(f.bin.join("mode"), "no-switch").unwrap();
+    assert_eq!(probe_isolation(&f.er, &f.iso), Ok(false));
+    std::fs::write(f.bin.join("mode"), "old").unwrap();
+    assert!(probe_isolation(&f.er, &f.iso).is_err());
+    assert!(
+        empty_dir(&f.iso),
+        "the dummy .env is removed with its folder"
+    );
+}
+
+#[test]
+fn voices_are_listed_with_the_stored_key_and_failures_never_return_it() {
+    let Some(f) = fake() else { return };
+    let good = Secret::new("sk-canary-0123456789-good".into());
+    let v = list_voices(&f.er, &f.iso, "elevenlabs", &good).unwrap();
+    assert_eq!(
+        v.iter()
+            .map(|x| (x.name.as_str(), x.id.as_str()))
+            .collect::<Vec<_>>(),
+        [("A", "1"), ("B", "2")]
+    );
+    let bad = Secret::new("sk-canary-abcdefghij-bad".into());
+    let e = list_voices(&f.er, &f.iso, "elevenlabs", &bad).unwrap_err();
+    assert!(!e.contains("abcdefghij"), "{e}");
+    assert_eq!(parse_voices("{\"voices\": [{\"name\": \"N\", \"id\": \"i\", \"labels\": {\"accent\": \"us\"}}, {\"id\": \"no-name\"}]}").len(), 1);
+}
+
+#[test]
+fn the_stage_key_plan_sees_isolation_and_stored_keys_without_reading_them() {
+    use crate::services::credentials::stage_keys::StageKeys;
+    use crate::services::credentials::store::memory::MemoryStore;
+    use crate::services::credentials::vault::{CheckResult, Vault};
+    let Some(f) = fake() else { return };
+    let t = tempfile::tempdir().unwrap();
+    let db = crate::db::open(&t.path().join("studio.db")).unwrap();
+    let store = std::sync::Arc::new(MemoryStore::default());
+    let vault = std::sync::Arc::new(Vault::new(store.clone(), db));
+    let keys = StageKeys::new(vault.clone(), f.iso.clone());
+    let plan = keys.plan(Some(&f.er));
+    assert_eq!(plan.isolation, Some(true));
+    assert!(plan.keys.is_empty());
+    vault
+        .save(
+            "ELEVENLABS_API_KEY",
+            "elevenlabs",
+            &Secret::new("sk-canary-0123456789-good".into()),
+            CheckResult::Ok,
+        )
+        .unwrap();
+    assert_eq!(keys.plan(Some(&f.er)).keys, ["elevenlabs"]);
+    // Cached per Explainroo: changing the fake's behaviour does not re-run the probe...
+    std::fs::write(f.bin.join("mode"), "no-switch").unwrap();
+    assert_eq!(keys.plan(Some(&f.er)).isolation, Some(true));
+    // (the cache key is the entry path and the modification time of its src/env.js).
+    let same = Explainroo {
+        entry: f.bin.join("explainroo.js"),
+        ..f.er.clone()
+    };
+    assert_eq!(keys.plan(Some(&same)).isolation, Some(true));
+    assert_eq!(
+        keys.plan(None).isolation,
+        None,
+        "no Explainroo: unknown, which blocks paid voices"
+    );
+}
+
+/// Against a real Explainroo, offline and read-only (a dummy .env in a Studio-owned folder only):
+/// `STUDIO_REAL_EXPLAINROO=<folder> STUDIO_EXPECT_ISOLATION=true|false cargo test --lib real_explainroo_isolation`.
+#[test]
+fn real_explainroo_isolation() {
+    let (Ok(root), Ok(expect)) = (
+        std::env::var("STUDIO_REAL_EXPLAINROO"),
+        std::env::var("STUDIO_EXPECT_ISOLATION"),
+    ) else {
+        eprintln!("skipped: set STUDIO_REAL_EXPLAINROO and STUDIO_EXPECT_ISOLATION");
+        return;
+    };
+    let node = probe::which("node").expect("node on PATH");
+    let er = Explainroo {
+        path_env: crate::services::environment::child_path(&node),
+        entry: PathBuf::from(&root).join("bin/explainroo.js"),
+        node,
+    };
+    let t = tempfile::tempdir().unwrap();
+    let got = probe_isolation(&er, t.path()).unwrap();
+    println!("REAL EXPLAINROO {root}: isolation supported = {got}");
+    assert_eq!(got.to_string(), expect);
 }

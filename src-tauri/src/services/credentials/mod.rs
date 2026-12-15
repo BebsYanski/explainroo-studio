@@ -7,6 +7,7 @@
 //!   reconciled against the key store whenever it is listed.
 //! - A key lives in a [`Secret`] only for one operation: zeroed when dropped, never printed.
 
+pub mod stage_keys;
 pub mod store;
 pub mod vault;
 

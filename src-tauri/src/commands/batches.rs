@@ -6,6 +6,7 @@ use crate::services::batch::{
     self, BatchObserver, BatchPreflight, BatchView, Batches, Decision, LaunchRequest,
     StageLauncher, Step,
 };
+use crate::services::credentials::stage_keys::StageKeys;
 use crate::services::environment::EnvironmentCache;
 use crate::services::runner::{RunRecord, RunStatus, Runner};
 use std::sync::Arc;
@@ -24,6 +25,7 @@ impl BatchObserver for TauriBatchObserver {
 pub struct AppLauncher {
     pub db: Db,
     pub cache: EnvironmentCache,
+    pub keys: Arc<StageKeys>,
     pub runner: Arc<Runner>,
 }
 
@@ -32,6 +34,7 @@ impl StageLauncher for AppLauncher {
         tauri::async_runtime::block_on(stage_commands::launch(
             &self.db,
             &self.cache,
+            &self.keys,
             &self.runner,
             Launch {
                 project_id: req.project_id,
@@ -70,6 +73,7 @@ impl StageLauncher for AppLauncher {
 async fn check(
     db: &Db,
     cache: &EnvironmentCache,
+    keys: &Arc<StageKeys>,
     runner: &Runner,
     project_id: i64,
     steps: &[Step],
@@ -78,9 +82,17 @@ async fn check(
     let mut reports = Vec::new();
     for (step, _) in &selected {
         reports.push(
-            stage_commands::prepare(db, cache, runner, project_id, &step.stage, &step.options)
-                .await?
-                .report,
+            stage_commands::prepare(
+                db,
+                cache,
+                keys,
+                runner,
+                project_id,
+                &step.stage,
+                &step.options,
+            )
+            .await?
+            .report,
         );
     }
     Ok(batch::combine(&selected, &reports))
@@ -90,25 +102,28 @@ async fn check(
 pub async fn preflight_batch(
     db: State<'_, Db>,
     cache: State<'_, EnvironmentCache>,
+    keys: State<'_, Arc<StageKeys>>,
     runner: State<'_, Arc<Runner>>,
     project_id: i64,
     steps: Vec<Step>,
 ) -> Result<BatchPreflight, AppError> {
-    check(&db, &cache, &runner, project_id, &steps).await
+    check(&db, &cache, &keys, &runner, project_id, &steps).await
 }
 
 /// Starts an automatic run after a fresh preflight of every selected stage.
 #[tauri::command]
+#[expect(clippy::too_many_arguments, reason = "five of them are Tauri state")]
 pub async fn start_batch(
     db: State<'_, Db>,
     cache: State<'_, EnvironmentCache>,
+    keys: State<'_, Arc<StageKeys>>,
     runner: State<'_, Arc<Runner>>,
     batches: State<'_, Arc<Batches>>,
     project_id: i64,
     steps: Vec<Step>,
     confirmed: Vec<String>,
 ) -> Result<BatchView, AppError> {
-    let report = check(&db, &cache, &runner, project_id, &steps).await?;
+    let report = check(&db, &cache, &keys, &runner, project_id, &steps).await?;
     if !report.ready {
         let why: Vec<&str> = report.blockers.iter().map(|b| b.message.as_str()).collect();
         return Err(AppError::Invalid(format!("Not ready: {}", why.join(" "))));

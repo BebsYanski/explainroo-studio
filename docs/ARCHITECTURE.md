@@ -683,3 +683,28 @@ Design: [PHASE_F_DESIGN.md](PHASE_F_DESIGN.md), owner-approved with revision 1 (
 - **Tests:**
   - **Rust:** a lifecycle suite on an in-memory store with injected faults; a real-store round trip (a throwaway keyring in a private D-Bus session on Linux, and the native stores on Windows and macOS in CI); "no Secret Service" on a bus that cannot start services; isolation and redaction through a fake Explainroo and real runs.
   - **E2E:** the whole suite now runs inside a private D-Bus session with its own keyring, so the owner's keyring is never touched. It checks every child's environment across the session, and searches every file the run produced for each key and each planted credential.
+
+## Addendum: F.2 ElevenLabs through Studio (2026-12-15, 0.16.0)
+
+Authorized by the owner with conditions: ElevenLabs only (Cartesia later); the owner's existing key and Free plan; no real call before isolation is implemented and verified; exactly one short test narration in a disposable scratch project; no automatic retries; cost gate unchanged; no production project changed.
+
+- **Explainroo isolation switch (lever D):**
+  - The `EXPLAINROO_ENV_FILES=0` change lives in a separate local clone (`../explainroo-env-only`, branch `studio-env-only`, push disabled). It is **not merged**: the owner reviews the patch (`docs/proposals/EXPLAINROO_ENV_ONLY.patch`) first.
+  - Explainroo's suite: 890 passed, 6 skipped, 4 failed. The same 4 fail on the unchanged code (an installed espeak-ng and the packaging environment); 6 new tests.
+- **Isolation is proven by behaviour, not by version:**
+  - `providers::probe_isolation` gives an empty Studio-owned settings folder a `.env` holding a dummy ElevenLabs value (not a key), then runs `services voice --json` offline with the switch. If ElevenLabs still shows as connected, Explainroo read the file, so the switch is not supported.
+  - The result is cached per Explainroo entry and the modification time of its `src/env.js`.
+  - Verified read-only against real code: the production checkout reports unsupported, the patched clone supported.
+- **Stage runs** (`StageKeys`, `commands/stages.rs`):
+  - Every stage run (guided and automatic) gets `EXPLAINROO_ENV_FILES=0` when supported.
+  - A stored key goes only to a run whose cost assessment names its provider (ElevenLabs), loaded from the key store at launch and passed as `RunSpec.secret_env`, so it is redacted exactly from everything the run produces.
+  - The run's console says which variable was passed and that `.env` files were off (names only).
+- **Preflight** (paid voice, stage that may buy speech):
+  - `isolationUnsupported`: Explainroo without the switch, or unknown.
+  - `keyMissing`: no Studio key. Explainroo's own key files are never a fallback.
+  - `providerNotInStudio`: Cartesia or an unknown provider.
+
+  All of these come on top of the unchanged `paidVoiceBlocked` and `maySpend` (per-run confirmation). A key never lifts either.
+- **Voices:** Provider keys › Voices lists the voices a stored key may use (the same free, isolated command as the check) and copies a ready `"voice": {...}` setting. Studio does not edit `video.json` itself; the owner pastes it in the Files editor, which backs the file up before saving.
+- **Spend:** the project's spend line now also shows characters per provider from Explainroo's history (ElevenLabs bills per character).
+- **Not Studio's choice:** Explainroo's ElevenLabs connector sends one more try after a clear 5xx or 429 answer (its documented rule; nothing is made on such an answer). It never re-sends after a timeout or a dropped connection. Studio itself never retries a stage.

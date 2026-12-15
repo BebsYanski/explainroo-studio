@@ -342,6 +342,11 @@ function SpendLine({ projectId, refreshKey }: { projectId: number; refreshKey: s
             {spend.unknownPrice > 0 && <> · {spend.unknownPrice} with unknown price</>}
             {spend.mayHaveCostUsd > 0 && <> · up to ${spend.mayHaveCostUsd.toFixed(2)} more may have been charged</>}
             {spend.openJobs > 0 && <> · {spend.openJobs} unfinished paid job{spend.openJobs === 1 ? "" : "s"}</>}
+            {(spend.characters ?? []).map(([provider, n]) => (
+              <span key={provider}>
+                {" "}· {n.toLocaleString()} {provider === "elevenlabs" ? "ElevenLabs" : provider === "cartesia" ? "Cartesia" : provider} characters
+              </span>
+            ))}
           </span>
         )
       )}

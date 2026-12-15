@@ -1,0 +1,253 @@
+From 5ebd7a44589499e660ed8011eeba6dc39f62c9bd Mon Sep 17 00:00:00 2001
+From: BebsYanski <bebongnchuy@gmail.com>
+Date: Tue, 15 Dec 2026 21:38:15 +0100
+Subject: [PATCH] EXPLAINROO_ENV_FILES=0: keys and settings from the
+ environment only
+
+A caller that hands over every key itself, like Explainroo Studio, can set
+EXPLAINROO_ENV_FILES=0 so a run sees exactly the keys it was given: no
+.env file (project, source checkout or settings folder) is read, and
+nothing is written to one. Read from the environment only, so a .env file
+cannot set it. Unset, nothing changes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ docs/settings.md       |   5 +-
+ src/connect.js         |   3 +-
+ src/doctor.js          |   5 +-
+ src/env.js             |  12 ++++
+ test/env-files.test.js | 126 +++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 147 insertions(+), 4 deletions(-)
+ create mode 100644 test/env-files.test.js
+
+diff --git a/docs/settings.md b/docs/settings.md
+index d702b18..de67b39 100644
+--- a/docs/settings.md
++++ b/docs/settings.md
+@@ -167,6 +167,9 @@ applies:
+ 
+ explainroo uses the first value it finds. It looks in the environment, then
+ `.env` in the project folder, then `.env` in a source checkout, then the
+-settings folder. New projects list `.env` in their `.gitignore`. An older
++settings folder. A program that runs explainroo and hands over every key
++itself, like Explainroo Studio, can set `EXPLAINROO_ENV_FILES=0` in the
++environment. explainroo then reads keys and settings from the environment only,
++and saves nothing to a `.env` file. A `.env` file cannot set it. New projects list `.env` in their `.gitignore`. An older
+ project may not, so check before you put a key there. Never print a key, and
+ never put it in a script, a commit or a log.
+diff --git a/src/connect.js b/src/connect.js
+index 2e74523..fd78120 100644
+--- a/src/connect.js
++++ b/src/connect.js
+@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
+ import fs from 'node:fs';
+ import path from 'node:path';
+ import { ProjectError, rememberSecret } from './errors.js';
+-import { findEnv, keyFile, saveKey, saveKeys, withEnvLock, writeKeys } from './env.js';
++import { envFilesOff, findEnv, keyFile, saveKey, saveKeys, withEnvLock, writeKeys } from './env.js';
+ import { forgetSignIn, readCallback, startSignIn, tokenRequest } from './oauth.js';
+ import { ensureIgnored, selfCommand, shellWord } from './history.js';
+ import { findProjectDir } from './project.js';
+@@ -116,6 +116,7 @@ export async function connect(args, flags, { print, log, notice }) {
+   if (project && fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) throw new ProjectError(`${file} is a link, so a key saved there could end up anywhere. Remove the link, or leave out --project.`);
+   // Ignoring a file does nothing once git tracks it, so the next commit would hold the key.
+   if (project && spawnSync('git', ['ls-files', '--error-unmatch', '.env'], { cwd: project, stdio: 'ignore' }).status === 0) throw new ProjectError(`git tracks ${file}, so a key saved there would end up in a commit. Leave out --project to save it in the settings folder.`);
++  if (envFilesOff()) throw new ProjectError(`EXPLAINROO_ENV_FILES=0 is set, so .env files are off and connect saves nothing. Run "explainroo connect ${service.id}" without it.`);
+   if (service.setup.login === 'oauth') return signIn(service, connector, { flags, project, file, lookIn, print, log, notice });
+   if (flags['callback-url'] !== undefined) throw new ProjectError(`--callback-url is for services that sign in through the browser: ${SERVICES.filter((s) => s.setup.login === 'oauth').map((s) => s.id).join(', ')}.`);
+ 
+diff --git a/src/doctor.js b/src/doctor.js
+index 66c486e..379f156 100644
+--- a/src/doctor.js
++++ b/src/doctor.js
+@@ -7,7 +7,7 @@ import fs from 'node:fs';
+ import path from 'node:path';
+ import { spawnSync } from 'node:child_process';
+ import { findChrome } from './browser.js';
+-import { saveKeys, settingValue, settingsEnvFile } from './env.js';
++import { envFilesOff, saveKeys, settingValue, settingsEnvFile } from './env.js';
+ import { ffmpegVersion } from './ffmpeg.js';
+ import { projectWord, selfCommand } from './history.js';
+ import { ASR_MODEL, asrModel, cacheRoot, downloadSize, LANGUAGE_NAMES, LANGUAGES, loadASR, loadTTS, MODEL_NAMES, MULTILINGUAL_ASR_MODEL, TTS_MODEL, ttsDtype } from './models.js';
+@@ -242,7 +242,8 @@ export async function doctor({ project = null, language = null, fetch = false, l
+     missing: () => fetched(MULTILINGUAL_ASR_MODEL),
+     notNeeded: 'only needed for narration in other languages than English',
+   });
+-  rows.push({ name: 'keys file', ok: true, info: true, detail: `${settingsEnvFile()}; only needed for services that use your own key, and for settings like EXPLAINROO_ESPEAK that every command reads` });
++  if (envFilesOff()) rows.push({ name: 'keys file', ok: true, info: true, detail: 'off: EXPLAINROO_ENV_FILES=0 is set, so keys and settings come from the environment only' });
++  else rows.push({ name: 'keys file', ok: true, info: true, detail: `${settingsEnvFile()}; only needed for services that use your own key, and for settings like EXPLAINROO_ESPEAK that every command reads` });
+   // Where this copy of explainroo is, for reading its engine/ and docs/, and its examples.
+   rows.push({ name: 'runs from', ok: true, info: true, detail: ROOT });
+   const examples = path.join(ROOT, 'examples');
+diff --git a/src/env.js b/src/env.js
+index b4ad9e8..e9e52f7 100644
+--- a/src/env.js
++++ b/src/env.js
+@@ -15,6 +15,16 @@ export function readEnvFile(file, name) {
+   return null;
+ }
+ 
++// EXPLAINROO_ENV_FILES=0 turns the .env files off: keys and settings then come from
++// the environment only, and nothing is saved to a .env file. A caller that hands
++// over every key itself, like Explainroo Studio, sets it so that a run sees exactly
++// what it was given. It is read from the environment only, never from a .env file.
++export function envFilesOff(env = process.env) {
++  return env.EXPLAINROO_ENV_FILES === '0';
++}
++
++const ENV_FILES_OFF = 'EXPLAINROO_ENV_FILES=0 is set, so .env files are off and nothing was saved. Run the command without it to save a key or a login.';
++
+ // The file for keys that every project can use.
+ export function settingsEnvFile() {
+   return path.join(configRoot(), '.env');
+@@ -76,6 +86,7 @@ export function saveKeys(file, values) {
+ // loses power right then keeps one of the two whole. Only for a run that holds the
+ // lock of the file. Everyone else uses saveKeys.
+ export function writeKeys(file, values) {
++  if (envFilesOff()) throw new ProjectError(ENV_FILES_OFF);
+   const target = fs.existsSync(file) ? fs.realpathSync(file) : file;
+   const old = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null;
+   const mode = old === null ? 0o600 : fs.statSync(target).mode & 0o777;
+@@ -102,6 +113,7 @@ export function writeKeys(file, values) {
+ // comes from the environment, which no command can change.
+ export function findEnvSource(name, projectDir, root = ROOT) {
+   if (process.env[name]) return { value: process.env[name], file: null };
++  if (envFilesOff()) return null;
+   for (const file of [path.join(projectDir, '.env'), path.join(root, '.env'), settingsEnvFile()]) {
+     const value = readEnvFile(file, name);
+     if (value) return { value, file };
+diff --git a/test/env-files.test.js b/test/env-files.test.js
+new file mode 100644
+index 0000000..5c16ceb
+--- /dev/null
++++ b/test/env-files.test.js
+@@ -0,0 +1,126 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import fs from 'node:fs';
++import os from 'node:os';
++import path from 'node:path';
++import { spawnSync } from 'node:child_process';
++import { fileURLToPath } from 'node:url';
++import { envFilesOff, findEnv, findEnvSource, saveKey, saveKeys, settingValue, writeKeys } from '../src/env.js';
++
++const bin = fileURLToPath(new URL('../bin/explainroo.js', import.meta.url));
++const NAME = 'EXPLAINROO_TEST_KEY';
++
++function temp(t) {
++  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'explainroo-env-files-'));
++  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
++  return dir;
++}
++
++function setEnv(t, name, value) {
++  const previous = process.env[name];
++  if (value === undefined) delete process.env[name];
++  else process.env[name] = value;
++  t.after(() => {
++    if (previous === undefined) delete process.env[name];
++    else process.env[name] = previous;
++  });
++}
++
++// A project, a source checkout and a settings folder, each with its own .env holding the key.
++function threeFiles(t) {
++  const [project, root, settings] = [temp(t), temp(t), temp(t)];
++  setEnv(t, 'EXPLAINROO_CONFIG', settings);
++  for (const [dir, value] of [[project, 'project'], [root, 'package'], [settings, 'settings']]) {
++    fs.writeFileSync(path.join(dir, '.env'), `${NAME}=${value}\nEXPLAINROO_ESPEAK=/from/${value}\n`);
++  }
++  return { project, root, settings };
++}
++
++test('EXPLAINROO_ENV_FILES=0: no .env file supplies a key or a setting; the environment still does', (t) => {
++  const { project, root } = threeFiles(t);
++  setEnv(t, NAME, undefined);
++  setEnv(t, 'EXPLAINROO_ESPEAK', undefined);
++  setEnv(t, 'EXPLAINROO_ENV_FILES', '0');
++  assert.equal(envFilesOff(), true);
++  assert.equal(findEnv(NAME, project, root), null);
++  assert.equal(findEnvSource(NAME, project, root), null);
++  assert.equal(settingValue('EXPLAINROO_ESPEAK', root), null);
++  setEnv(t, NAME, 'from-the-caller');
++  assert.deepEqual(findEnvSource(NAME, project, root), { value: 'from-the-caller', file: null });
++});
++
++test('unset, or any other value: the order is unchanged (environment, project, package, settings)', (t) => {
++  for (const value of [undefined, '', '1', 'false', 'off', ' 0']) {
++    const { project, root, settings } = threeFiles(t);
++    setEnv(t, NAME, undefined);
++    setEnv(t, 'EXPLAINROO_ENV_FILES', value);
++    assert.equal(envFilesOff(), false, `value ${JSON.stringify(value)}`);
++    assert.equal(findEnv(NAME, project, root), 'project');
++    fs.rmSync(path.join(project, '.env'));
++    assert.equal(findEnv(NAME, project, root), 'package');
++    fs.rmSync(path.join(root, '.env'));
++    assert.equal(findEnv(NAME, project, root), 'settings');
++    fs.rmSync(path.join(settings, '.env'));
++    assert.equal(findEnv(NAME, project, root), null);
++  }
++});
++
++test('a .env file cannot turn the switch on or off', (t) => {
++  const { project, root } = threeFiles(t);
++  fs.appendFileSync(path.join(project, '.env'), 'EXPLAINROO_ENV_FILES=0\n');
++  setEnv(t, NAME, undefined);
++  setEnv(t, 'EXPLAINROO_ENV_FILES', undefined);
++  assert.equal(envFilesOff(), false);
++  assert.equal(findEnv(NAME, project, root), 'project');
++});
++
++test('with the switch, nothing is written to a .env file, and an existing one is left as it was', (t) => {
++  const dir = temp(t);
++  const file = path.join(dir, '.env');
++  fs.writeFileSync(file, 'KEEP=me\n');
++  setEnv(t, 'EXPLAINROO_ENV_FILES', '0');
++  for (const write of [() => saveKey(file, NAME, 'x'), () => saveKeys(file, { [NAME]: 'x' }), () => writeKeys(file, { [NAME]: 'x' })]) {
++    assert.throws(write, /EXPLAINROO_ENV_FILES=0 is set/);
++  }
++  assert.equal(fs.readFileSync(file, 'utf8'), 'KEEP=me\n');
++  const fresh = path.join(dir, 'new', '.env');
++  assert.throws(() => writeKeys(fresh, { [NAME]: 'x' }), /nothing was saved/);
++  assert.equal(fs.existsSync(fresh), false);
++});
++
++// Through the command line, as Studio runs it: no network (offline, voice step only).
++function cli(t, args, env, input) {
++  const r = spawnSync(process.execPath, [bin, ...args], {
++    cwd: env.cwd,
++    input,
++    encoding: 'utf8',
++    env: { PATH: process.env.PATH, HOME: process.env.HOME, EXPLAINROO_OFFLINE: '1', ...env.vars },
++  });
++  return { code: r.status, out: r.stdout, err: r.stderr };
++}
++
++test('services --json reports a key from a .env file as connected only without the switch', (t) => {
++  const settings = temp(t);
++  const cwd = temp(t);
++  fs.writeFileSync(path.join(settings, '.env'), 'ELEVENLABS_API_KEY=from-the-settings-file\n');
++  fs.writeFileSync(path.join(cwd, '.env'), 'CARTESIA_API_KEY=from-the-project-file\n');
++  const connected = (vars) => {
++    const r = cli(t, ['services', 'voice', '--json'], { cwd, vars: { EXPLAINROO_CONFIG: settings, ...vars } });
++    assert.equal(r.code, 0, r.err);
++    const list = JSON.parse(r.out).services;
++    return Object.fromEntries(list.filter((s) => s.connected !== undefined).map((s) => [s.id, s.connected]));
++  };
++  assert.deepEqual(connected({}), { elevenlabs: true, cartesia: true });
++  assert.deepEqual(connected({ EXPLAINROO_ENV_FILES: '0' }), { elevenlabs: false, cartesia: false });
++  assert.deepEqual(connected({ EXPLAINROO_ENV_FILES: '0', ELEVENLABS_API_KEY: 'from-the-caller' }), { elevenlabs: true, cartesia: false });
++});
++
++test('connect refuses to save anything with the switch', (t) => {
++  const settings = temp(t);
++  const cwd = temp(t);
++  const r = cli(t, ['connect', 'elevenlabs', '--key-stdin'], { cwd, vars: { EXPLAINROO_CONFIG: settings, EXPLAINROO_ENV_FILES: '0' } }, 'a-key-that-must-not-be-saved\n');
++  assert.notEqual(r.code, 0);
++  assert.match(r.out + r.err, /EXPLAINROO_ENV_FILES=0 is set/);
++  assert.doesNotMatch(r.out + r.err, /a-key-that-must-not-be-saved/);
++  assert.deepEqual(fs.readdirSync(settings).filter((f) => f.endsWith('.env')), []);
++});
+-- 
+2.53.0
+

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
-import { KeyRound, LockKeyhole, RefreshCw, ShieldAlert, Terminal, Trash2 } from "lucide-react";
+import { AudioLines, Copy, KeyRound, LockKeyhole, RefreshCw, ShieldAlert, Terminal, Trash2 } from "lucide-react";
 import {
   Badge,
   Button,
@@ -17,15 +17,18 @@ import {
   useToast,
   type Tone,
 } from "../../components/ui";
+import { copyText } from "../../lib/clipboard";
 import {
   checkProviderKey,
   errorMessage,
   getProviders,
+  listProviderVoices,
   removeProviderKey,
   saveProviderKey,
   type KeyReply,
   type KeyRow,
   type ProviderService,
+  type ProviderVoice,
   type ProvidersView,
 } from "../../lib/api";
 
@@ -150,6 +153,66 @@ function KeyDialog({
   );
 }
 
+/** The setting to paste into a project's video.json (Studio does not edit projects on its own). */
+export function voiceSetting(provider: string, id: string): string {
+  return `"voice": { "provider": "${provider}", "id": "${id}" }`;
+}
+
+function VoicesDialog({ service, onClose }: { service: ProviderService; onClose: () => void }) {
+  const { push } = useToast();
+  const [voices, setVoices] = useState<ProviderVoice[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    listProviderVoices(service.id)
+      .then(setVoices)
+      .catch((e) => setError(errorMessage(e)));
+  }, [service.id]);
+  return (
+    <Dialog
+      open
+      wide
+      onClose={onClose}
+      title={`${service.name} voices`}
+      description="The voices your key may use. Listing them is free. To use one, copy its setting and paste it into the project's video.json on the Files page (Studio backs the file up before saving)."
+      footer={
+        <Button variant="ghost" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+      {!voices && !error && <Skeleton className="h-24" />}
+      {voices && voices.length === 0 && <p className="text-xs text-muted">No voices came back.</p>}
+      {voices && voices.length > 0 && (
+        <ul aria-label="Voices" className="max-h-80 divide-y divide-line overflow-y-auto rounded-md border border-line">
+          {voices.map((v) => (
+            <li key={v.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+              <div className="min-w-0">
+                <div className="font-medium">{v.name}</div>
+                <div className="truncate text-xs text-subtle">
+                  <span className="font-mono">{v.id}</span>
+                  {v.labels.length > 0 && <> · {v.labels.join(", ")}</>}
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Copy size={13} />}
+                aria-label={`Copy the voice setting for ${v.name}`}
+                onClick={() =>
+                  copyText(voiceSetting(service.id, v.id)).then((ok) => push(ok ? "success" : "error", ok ? `Voice setting for ${v.name} copied.` : "Could not copy."))
+                }
+              >
+                Copy setting
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Dialog>
+  );
+}
+
 function ServiceCard({
   service,
   row,
@@ -163,6 +226,7 @@ function ServiceCard({
 }) {
   const { push } = useToast();
   const [dialog, setDialog] = useState(false);
+  const [voicesOpen, setVoicesOpen] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [busy, setBusy] = useState<"check" | "remove" | null>(null);
   const status = keyStatus(row);
@@ -220,8 +284,8 @@ function ServiceCard({
         {service.explainrooHasKey && (
           <p className="rounded-md border border-line bg-surface px-3 py-2 text-xs text-muted">
             Explainroo also has its own {service.name} key (in its settings file).{" "}
-            {saved
-              ? "When Studio starts using keys for stages, Studio's key will be used for runs started in Studio; runs in a terminal keep using Explainroo's own key. Studio never reads or changes that file."
+            {service.id === "elevenlabs"
+              ? "Runs started in Studio never use it: they use only the key saved here. Runs in a terminal keep using Explainroo's own key. Studio never reads or changes that file."
               : "Runs in a terminal use it. Studio never reads or changes that file."}
           </p>
         )}
@@ -234,6 +298,9 @@ function ServiceCard({
               <Button size="sm" variant="secondary" icon={<RefreshCw size={14} />} loading={busy === "check"} onClick={check}>
                 Check now
               </Button>
+              <Button size="sm" variant="secondary" icon={<AudioLines size={14} />} onClick={() => setVoicesOpen(true)}>
+                Voices
+              </Button>
               <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} onClick={() => setConfirmRemove(true)}>
                 Remove
               </Button>
@@ -241,6 +308,7 @@ function ServiceCard({
           )}
         </div>
       </CardBody>
+      {voicesOpen && <VoicesDialog service={service} onClose={() => setVoicesOpen(false)} />}
       {dialog && (
         <KeyDialog
           service={service}
@@ -280,7 +348,7 @@ export default function ProvidersPage() {
     <div className="max-w-3xl">
       <PageHeader
         title="Provider keys"
-        description="Keys for paid services, kept in your operating system's key store. Studio never saves a key in plain text, and in this version no stage uses them yet: saving a key cannot spend money."
+        description="Keys for paid services, kept in your operating system's key store; Studio never saves a key in plain text. Saving a key never spends money. A saved ElevenLabs key is passed only to a run that uses an ElevenLabs voice, after you have allowed paid voices and confirmed that run, and only when Explainroo can be kept from reading its own key files."
         actions={
           <Button size="sm" variant="ghost" icon={<RefreshCw size={14} />} onClick={reload}>
             Refresh

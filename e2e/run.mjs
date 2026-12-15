@@ -72,10 +72,17 @@ writeFileSync(
     "{ const fs = require('node:fs'); const crypto = require('node:crypto');",
     "  const withheld = (n) => /(_API_KEY|_APIKEY|_TOKEN|_SECRET|_SECRET_KEY|_ACCESS_KEY|_PRIVATE_KEY|_PASSWORD|_PASSWD|_CREDENTIALS)$/i.test(n) || /^EXPLAINROO_.*_URL$/i.test(n) || /^(YOUTUBE_CLIENT_ID)$/.test(n);",
     "  const cfg = process.env.EXPLAINROO_CONFIG || null;",
-    "  fs.appendFileSync(" + JSON.stringify(join(tmp, "env-log.jsonl")) + ", JSON.stringify({ cmd: a[0], provider: a.includes('--provider') ? a[a.indexOf('--provider') + 1] : null, withheld: Object.keys(process.env).filter(withheld), config: cfg, configEntries: cfg && fs.existsSync(cfg) ? fs.readdirSync(cfg) : null, cwd: process.cwd(), cwdEntries: fs.readdirSync(process.cwd()) }) + '\\n'); }",
+    "  fs.appendFileSync(" + JSON.stringify(join(tmp, "env-log.jsonl")) + ", JSON.stringify({ cmd: a[0], project: a[1] || null, filesOff: process.env.EXPLAINROO_ENV_FILES === '0', provider: a.includes('--provider') ? a[a.indexOf('--provider') + 1] : null, withheld: Object.keys(process.env).filter(withheld), config: cfg, configEntries: cfg && fs.existsSync(cfg) ? fs.readdirSync(cfg) : null, cwd: process.cwd(), cwdEntries: fs.readdirSync(process.cwd()) }) + '\\n'); }",
     "if (a[0] === 'services' && a.includes('--json')) {",
-    "  const doc = JSON.parse(require('node:fs').readFileSync(" + JSON.stringify(resolve(import.meta.dirname, "../src-tauri/src/services/providers/fixtures/services-0.5.0.json")) + ", 'utf8'));",
-    "  for (const s of doc.services) if (s.id === 'elevenlabs') s.connected = true;",
+    "  const fs = require('node:fs');",
+    "  const doc = JSON.parse(fs.readFileSync(" + JSON.stringify(resolve(import.meta.dirname, "../src-tauri/src/services/providers/fixtures/services-0.5.0.json")) + ", 'utf8'));",
+    // Like a patched Explainroo: with EXPLAINROO_ENV_FILES=0 only the environment counts; without it,
+    // ElevenLabs is "connected" through the settings file (Explainroo's own key). The file named
+    // 'no-switch' next to this script makes it behave like an Explainroo without the switch.
+    "  const noSwitch = fs.existsSync(" + JSON.stringify(join(tmp, "explainroo/no-switch")) + ");",
+    "  const cfg = process.env.EXPLAINROO_CONFIG; const cfgEnv = cfg && fs.existsSync(cfg + '/.env') ? fs.readFileSync(cfg + '/.env', 'utf8') : '';",
+    "  const off = process.env.EXPLAINROO_ENV_FILES === '0' && !noSwitch;",
+    "  for (const s of doc.services) if (s.connected !== undefined) { const v = s.setup.env[0]; s.connected = !!process.env[v] || (!off && (cfgEnv.includes(v + '=') || (s.id === 'elevenlabs' && !cfg))); }",
     "  console.log(JSON.stringify(doc)); process.exit(0);",
     "}",
     "if (a[0] === 'voices' && a.includes('--provider')) {",
@@ -102,6 +109,7 @@ writeFileSync(
     "if (a[0] === 'render') { fs.mkdirSync(a[1] + '/out', { recursive: true }); console.error('render: drawing 30 frames'); fs.copyFileSync(process.env.STUDIO_E2E_MP4, a[1] + '/out/video.mp4'); console.log('out/video.mp4'); process.exit(0); }",
     "if (a[0] === 'verify') { const sha256 = require('node:crypto').createHash('sha256').update(fs.readFileSync(a[1] + '/out/video.mp4')).digest('hex'); fs.writeFileSync(a[1] + '/out/.verified-' + sha256, ''); console.log('verify: passed'); process.exit(0); }",
     "if (a[0] === 'voice' && !a.includes('--estimate')) {",
+    "  if (process.env.ELEVENLABS_API_KEY) { console.log('debug: buying speech with key ' + process.env.ELEVENLABS_API_KEY); console.error('stderr: key=' + process.env.ELEVENLABS_API_KEY); }",
     "  const dir = a[1]; const ids = [...fs.readFileSync(dir + '/script.md', 'utf8').matchAll(/^##\\s+(\\S+)/gm)].map((m) => m[1]);",
     "  fs.mkdirSync(dir + '/build/voice', { recursive: true });",
     "  ids.forEach((id, i) => { console.error('voice scene ' + (i + 1) + '/' + ids.length + ' ' + id + ': made'); fs.writeFileSync(dir + '/build/voice/' + id + '.wav', 'RIFF'); fs.writeFileSync(dir + '/build/voice/' + id + '.json', '{}'); });",
@@ -136,6 +144,9 @@ writeFileSync(
     "process.exit(1);",
   ].join("\n"),
 );
+// Studio re-checks isolation support when Explainroo's src/env.js changes (its cache key).
+mkdirSync(join(fakeExplainroo, "src"), { recursive: true });
+writeFileSync(join(fakeExplainroo, "src/env.js"), "// fake\n");
 writeFileSync(join(fakeExplainroo, "package.json"), JSON.stringify({ name: "explainroo", version: "9.9.9-e2e" }));
 
 // A real 1-second H.264/AAC MP4 for the fake render (needs ffmpeg, which Studio requires anyway).
@@ -935,10 +946,66 @@ try {
     await cur.waitFor(async () => !/Saved/.test(await cur.text(elevenCard)), "removed", 15000);
   });
 
+  await test("f.2: a paid ElevenLabs run needs a Studio key, isolation and the per-run confirmation; it gets exactly that key and nothing shows it", async () => {
+    const call = (cmd, args = {}) =>
+      cur.js("return window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1]).then((ok) => ({ ok }), (err) => ({ err: String(err) }));", cmd, args);
+    const projects = (await call("list_projects")).ok;
+    const beta = projects.find((p) => p.path.endsWith("/beta"));
+    if (!beta) throw new Error("beta project not found");
+    writeFileSync(join(videos, "beta/video.json"), JSON.stringify({ title: "Beta video", voice: { provider: "elevenlabs", id: "r1" } }));
+    await call("set_setting", { key: "allow_paid_voice", value: "true" });
+    const pre = async () => (await call("preflight_stage", { projectId: beta.id, stage: "voice" })).ok;
+    const codes = (items) => items.map((i) => i.code);
+
+    // 1. No Studio key: blocked, even though Explainroo "has its own key" in its settings file.
+    let r = await pre();
+    if (JSON.stringify(codes(r.blockers)) !== JSON.stringify(["keyMissing"])) throw new Error("without a key: " + JSON.stringify(r.blockers));
+    // 2. With a key: ready, but only with the per-run confirmation.
+    const saved = await call("save_provider_key", { providerId: "elevenlabs", key: KEYS.good, saveUntested: false });
+    if (saved.ok?.outcome !== "saved") throw new Error("could not save: " + JSON.stringify(saved));
+    r = await pre();
+    if (!r.ready || JSON.stringify(codes(r.confirmations)) !== JSON.stringify(["maySpend"])) throw new Error("with a key: " + JSON.stringify(r));
+    const unconfirmed = await call("start_stage", { projectId: beta.id, stage: "voice" });
+    if (!/Needs your confirmation/.test(unconfirmed.err ?? "")) throw new Error("ran without confirmation: " + JSON.stringify(unconfirmed));
+    // 3. An Explainroo without the switch is refused, key or not (re-checked because src/env.js changed).
+    writeFileSync(join(fakeExplainroo, "no-switch"), "");
+    writeFileSync(join(fakeExplainroo, "src/env.js"), "// fake, changed\n");
+    r = await pre();
+    if (JSON.stringify(codes(r.blockers)) !== JSON.stringify(["isolationUnsupported"])) throw new Error("no switch: " + JSON.stringify(r.blockers));
+    rmSync(join(fakeExplainroo, "no-switch"));
+    writeFileSync(join(fakeExplainroo, "src/env.js"), "// fake, changed back\n");
+    // 4. Confirmed: the run gets exactly ELEVENLABS_API_KEY with .env files off, and the key is redacted.
+    const before = readFileSync(join(tmp, "env-log.jsonl"), "utf8").trim().split("\n").length;
+    const run = await call("start_stage", { projectId: beta.id, stage: "voice", confirmed: ["maySpend"] });
+    if (!run.ok) throw new Error("start: " + run.err);
+    await cur.waitFor(async () => {
+      const o = (await call("get_run_output", { runId: run.ok.id })).ok;
+      return o && o.run.status !== "running";
+    }, "paid voice run finished", 20000);
+    const out = (await call("get_run_output", { runId: run.ok.id })).ok;
+    const text = JSON.stringify(out);
+    if (text.includes(KEYS.good)) throw new Error("the key reached the run output");
+    if (!/buying speech with key \[redacted\]/.test(text)) throw new Error("expected the redacted debug line: " + text.slice(0, 400));
+    if (!/Key passed to this run only: ELEVENLABS_API_KEY/.test(text) || !/EXPLAINROO_ENV_FILES=0/.test(text)) throw new Error("the run notes do not say what was passed");
+    if (out.run.status !== "succeeded") throw new Error("paid voice run: " + out.run.status);
+    const entry = readFileSync(join(tmp, "env-log.jsonl"), "utf8").trim().split("\n").slice(before).map((l) => JSON.parse(l)).find((e) => e.cmd === "voice");
+    if (!entry || !entry.filesOff || JSON.stringify(entry.withheld) !== JSON.stringify(["ELEVENLABS_API_KEY"])) throw new Error("paid run env: " + JSON.stringify(entry));
+    // Back to a free voice and no key, as the suite found it.
+    writeFileSync(join(videos, "beta/video.json"), JSON.stringify({ title: "Beta video", voice: "af_heart" }));
+    await call("remove_provider_key", { providerId: "elevenlabs" });
+    await call("set_setting", { key: "allow_paid_voice", value: "false" });
+  });
+
   await test("providers: only key checks got a key (exactly one, isolated); no inherited credential reached any child; no key was written anywhere", async () => {
     const log = readFileSync(join(tmp, "env-log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
     const checks = log.filter((e) => e.cmd === "voices" && e.provider);
-    const others = log.filter((e) => !(e.cmd === "voices" && e.provider));
+    const paid = log.filter((e) => e.cmd === "voice" && e.project?.endsWith("/beta") && e.withheld.length);
+    const others = log.filter((e) => !(e.cmd === "voices" && e.provider) && !paid.includes(e));
+    if (paid.length !== 1 || JSON.stringify(paid[0].withheld) !== JSON.stringify(["ELEVENLABS_API_KEY"]) || !paid[0].filesOff) throw new Error("paid runs: " + JSON.stringify(paid));
+    // Every stage run had .env files off (this Explainroo supports the switch).
+    const stageCmds = ["voice", "check", "sheet", "still", "render", "verify"];
+    const notOff = others.filter((o) => stageCmds.includes(o.cmd) && !o.filesOff);
+    if (notOff.length) throw new Error("stage runs without the switch: " + JSON.stringify(notOff.map((o) => o.cmd)));
     if (checks.length < 5) throw new Error(`expected at least 5 key checks, saw ${checks.length}`);
     if (others.length < 10) throw new Error(`expected the suite's other Explainroo runs in the log, saw ${others.length}`);
     for (const c of checks) {

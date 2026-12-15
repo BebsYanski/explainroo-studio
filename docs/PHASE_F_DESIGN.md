@@ -1,6 +1,6 @@
 # Phase F design proposal: providers and credentials
 
-Status: **approved by the owner (2026-12-15), with the six requirements in section 12.** Where section 12 differs from an earlier section, section 12 wins. Only F.1 is authorized. F.2 and any real provider call need a further explicit approval.
+Status: **approved by the owner (2026-12-15), with the six requirements in section 12.** Where section 12 differs from an earlier section, section 12 wins. F.1 done (0.15.0). F.2 authorized (2026-12-15) for ElevenLabs with conditions, and implemented (0.16.0); see the ARCHITECTURE F.2 addendum. The Explainroo isolation change (`proposals/EXPLAINROO_ENV_ONLY.patch`) waits for the owner's review before it is merged.
 
 ## 0. Summary
 

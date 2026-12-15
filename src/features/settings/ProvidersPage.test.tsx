@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import ProvidersPage, { keyStatus } from "./ProvidersPage";
+import ProvidersPage, { keyStatus, voiceSetting } from "./ProvidersPage";
 import { invokedCalls, mockInvoke, renderWithApp } from "../../test/utils";
 import type { KeyReply, KeyRow, ProviderService, ProvidersView } from "../../lib/api";
 
@@ -61,7 +61,7 @@ describe("Provider keys", () => {
     expect(screen.getByText("explainroo connect openrouter")).toBeInTheDocument();
     expect(screen.getByText("explainroo connect youtube (browser sign-in)")).toBeInTheDocument();
     expect(screen.queryByText("Kokoro")).not.toBeInTheDocument();
-    expect(screen.getByText(/saving a key cannot spend money/)).toBeInTheDocument();
+    expect(screen.getByText(/Saving a key never spends money/)).toBeInTheDocument();
   });
 
   it("checks and saves a key, never shows it again, and clears it from the form", async () => {
@@ -176,5 +176,32 @@ describe("Provider keys", () => {
     const meta = { providerId: "p", savedAt: "t1", checkedAt: "t2", checkResult: "refused" as const };
     expect(keyStatus({ env: "E", providerId: "p", state: "saved", meta }).label).toBe("Refused");
     expect(keyStatus({ env: "E", providerId: "p", state: "saved", meta: { ...meta, checkResult: "untested", checkedAt: null } }).label).toBe("Saved, not checked");
+  });
+});
+
+describe("Voices", () => {
+  it("lists the voices a saved key may use and copies a ready setting, nothing more", async () => {
+    mockInvoke({
+      get_providers: () =>
+        view({}, [
+          { env: "ELEVENLABS_API_KEY", providerId: "elevenlabs", state: "saved", meta: { providerId: "elevenlabs", savedAt: "t", checkedAt: "t", checkResult: "ok" } },
+          { env: "CARTESIA_API_KEY", providerId: "cartesia", state: "notSet" },
+        ]),
+      list_provider_voices: () => [
+        { name: "Rachel", id: "21m00Tcm4TlvDq8ikWAM", labels: ["accent: american"] },
+        { name: "Adam", id: "pNInz6obpgDQGcFmaJgB", labels: [] },
+      ],
+    });
+    renderWithApp(<ProvidersPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Voices" }));
+    const dialog = screen.getByRole("dialog", { name: "ElevenLabs voices" });
+    expect(await within(dialog).findByText("Rachel")).toBeInTheDocument();
+    expect(within(dialog).getByText("21m00Tcm4TlvDq8ikWAM")).toBeInTheDocument();
+    expect(invokedCalls("list_provider_voices")).toEqual([{ providerId: "elevenlabs" }]);
+    expect(within(dialog).getByRole("button", { name: "Copy the voice setting for Adam" })).toBeInTheDocument();
+  });
+
+  it("builds the exact video.json setting", () => {
+    expect(voiceSetting("elevenlabs", "abc")).toBe('"voice": { "provider": "elevenlabs", "id": "abc" }');
   });
 });
