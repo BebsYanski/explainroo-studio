@@ -262,6 +262,18 @@ fn real_key_store_round_trip() {
     assert!(!store.exists(name).unwrap());
     assert!(store.get(name).unwrap().is_none());
     store.delete(name).unwrap();
+    // CI proof that the round trip really ran (a skipped test also "passes").
+    let backend = if cfg!(target_os = "windows") {
+        "Windows Credential Manager"
+    } else if cfg!(target_os = "macos") {
+        "macOS Keychain"
+    } else {
+        "Secret Service (GNOME Keyring)"
+    };
+    println!("KEY STORE ROUND TRIP RAN AND PASSED: {backend}");
+    if let Ok(marker) = std::env::var("STUDIO_KEYRING_MARKER") {
+        std::fs::write(marker, backend).unwrap();
+    }
 }
 
 /// On a session bus without any Secret Service (`dbus-run-session` with no keyring daemon), the
@@ -285,4 +297,7 @@ fn no_secret_service_means_unavailable_and_nothing_saved() {
         .save(ENV, "elevenlabs", &secret(NEW), CheckResult::Ok)
         .unwrap_err();
     assert!(err.contains("Nothing was changed"), "{err}");
+    if let Ok(marker) = std::env::var("STUDIO_KEYRING_MARKER") {
+        std::fs::write(marker, "reported unavailable, nothing saved").unwrap();
+    }
 }

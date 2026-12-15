@@ -458,4 +458,34 @@ mod tests {
         let json = serde_json::to_string(&AppError::Invalid("bad input".into())).unwrap();
         assert_eq!(json, "\"bad input\"");
     }
+
+    /// Upgrade rehearsal on a COPY of a real database (owner-authorized, read-only towards the
+    /// original): `STUDIO_REHEARSE_DB=/path/to/copy/studio.db cargo test --lib rehearse_migration`.
+    /// Refuses Studio's real data folder. Runs the same `open()` (backup, then migrations) as the app.
+    #[test]
+    fn rehearse_migration_on_a_copy() {
+        let Ok(path) = std::env::var("STUDIO_REHEARSE_DB") else {
+            eprintln!("skipped: set STUDIO_REHEARSE_DB to a copy of studio.db");
+            return;
+        };
+        let path = std::fs::canonicalize(&path).expect("the copy exists");
+        assert!(
+            !path
+                .to_string_lossy()
+                .contains("/.local/share/com.yan.explainroostudio/")
+                && !path
+                    .to_string_lossy()
+                    .contains("\\com.yan.explainroostudio\\"),
+            "refusing to touch Studio's real data folder: {}",
+            path.display()
+        );
+        let before = {
+            let c = Connection::open(&path).unwrap();
+            user_version(&c).unwrap()
+        };
+        let db = open(&path).expect("migration succeeds");
+        let after = db.schema_version().unwrap();
+        println!("rehearsal: schema {before} -> {after}");
+        assert_eq!(after, MIGRATIONS.len());
+    }
 }

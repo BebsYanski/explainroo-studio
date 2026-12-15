@@ -64,16 +64,28 @@ jobs:
         working-directory: src-tauri
         run: cargo test
       # Phase F: the real key store, under a test-only service name that the test removes again.
+      # A skipped test also "passes", so each test leaves a marker file only when it really ran, and
+      # the step fails without it. The result is written to the job summary per platform.
       - name: key store (Linux, throwaway keyring in a private D-Bus session)
         if: runner.os == 'Linux'
         working-directory: src-tauri
+        shell: bash
         run: |
           sudo apt-get install -y gnome-keyring dbus
-          STUDIO_REAL_KEYRING_TESTS=1 ../scripts/with-test-keyring.sh cargo test --lib real_key_store_round_trip
-          STUDIO_EXPECT_NO_KEYRING=1 dbus-run-session --config-file=../scripts/dbus/no-services.conf -- cargo test --lib no_secret_service_means_unavailable
+          export STUDIO_KEYRING_MARKER="$RUNNER_TEMP/keyring-round-trip"
+          STUDIO_REAL_KEYRING_TESTS=1 ../scripts/with-test-keyring.sh cargo test --lib real_key_store_round_trip -- --nocapture
+          test -s "$STUDIO_KEYRING_MARKER" || { echo "::error::the key store round trip did not run"; exit 1; }
+          echo "Key store round trip ran and passed: $(cat "$STUDIO_KEYRING_MARKER") (${{ matrix.os }})" >> "$GITHUB_STEP_SUMMARY"
+          export STUDIO_KEYRING_MARKER="$RUNNER_TEMP/no-key-store"
+          STUDIO_EXPECT_NO_KEYRING=1 dbus-run-session --config-file=../scripts/dbus/no-services.conf -- cargo test --lib no_secret_service_means_unavailable -- --nocapture
+          test -s "$STUDIO_KEYRING_MARKER" || { echo "::error::the no-key-store test did not run"; exit 1; }
+          echo "Without a Secret Service: $(cat "$STUDIO_KEYRING_MARKER") (${{ matrix.os }})" >> "$GITHUB_STEP_SUMMARY"
       - name: key store (Windows Credential Manager, macOS Keychain)
         if: runner.os != 'Linux'
         working-directory: src-tauri
-        env:
-          STUDIO_REAL_KEYRING_TESTS: "1"
-        run: cargo test --lib real_key_store_round_trip
+        shell: bash
+        run: |
+          export STUDIO_KEYRING_MARKER="$RUNNER_TEMP/keyring-round-trip"
+          STUDIO_REAL_KEYRING_TESTS=1 cargo test --lib real_key_store_round_trip -- --nocapture
+          test -s "$STUDIO_KEYRING_MARKER" || { echo "::error::the key store round trip did not run"; exit 1; }
+          echo "Key store round trip ran and passed: $(cat "$STUDIO_KEYRING_MARKER") (${{ matrix.os }})" >> "$GITHUB_STEP_SUMMARY"
