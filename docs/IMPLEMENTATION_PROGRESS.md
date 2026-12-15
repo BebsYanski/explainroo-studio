@@ -147,7 +147,7 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
 - **First E2E run:** one failure, in the test's own matching. WebKit reports `style-src-elem` and `script-src-elem`; the test now accepts the specific directive names.
 
 ## Next step
-Phase F (providers and credentials), as approved by the owner once the CSP is released.
+Phase F design proposal written ([PHASE_F_DESIGN.md](PHASE_F_DESIGN.md)) and waiting for owner review. No provider code until it is approved.
 
 ## History (pre-takeover verification notes)
 

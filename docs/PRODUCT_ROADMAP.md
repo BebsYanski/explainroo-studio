@@ -45,6 +45,7 @@ Legend: **Done** · **Next** · Planned · Proposed (needs owner decision) · Id
 Embedded player and metadata are done (M5.4, loopback media server). Remaining: production history view per project, review notes.
 
 ## Phase F: Providers and credentials
+**Design proposal for owner review: [PHASE_F_DESIGN.md](PHASE_F_DESIGN.md)** (2026-12-15). Its main finding: Explainroo already calls the providers, with buying rules and a cost history. Studio adds an OS-keychain vault, a catalogue from `explainroo services --json`, per-run key injection and usage reporting. Recommended first: ElevenLabs voice. The bullets below are the original outline, refined by the proposal.
 - Provider abstraction in Rust: capability-typed traits per category (voice, LLM, image), error normalisation, timeouts, rate limits, usage records.
 - Credentials in the OS keychain (`keyring` crate: Secret Service / Windows Credential Manager / macOS Keychain); never in SQLite, logs or projects; the frontend only sees "configured / not configured".
 - First adapter chosen by workflow value (see proposals). All paid calls behind explicit consent and reliable price data only.
@@ -53,6 +54,8 @@ Embedded player and metadata are done (M5.4, loopback media server). Remaining: 
 Declarative manifest (metadata, version range, capabilities, permissions, config schema), installed per user, disabled until explicitly trusted. No arbitrary executable code in v1.
 
 ## Phase H: Polish
+- **Kept (owner request, 2026-12-15):** automated UI tests on Windows (WebView2 through Edge WebDriver) and macOS (tauri-driver has no macOS support, so another approach is needed).
+- **Kept (owner request, 2026-12-15):** a development-mode security review. `tauri dev` serves the page from Vite without the CSP, and the dev-server origin is allowed for navigation; decide whether dev runs should get a dev CSP.
 Accessibility pass, onboarding (first-run: locate Explainroo, add scan folder), performance. (Content Security Policy done in 0.14.0.) Possible later hardening: E2E for WebView2 on Windows, so the policy is also verified at runtime there.
 
 ## Phase I: Delivery
