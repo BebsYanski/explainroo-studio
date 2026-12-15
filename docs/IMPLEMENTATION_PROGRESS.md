@@ -1,6 +1,6 @@
 # Explainroo Studio: Implementation Progress (restore point)
 
-Last updated: 2026-12-10, M5.5 automatic mode. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
+Last updated: 2026-12-15, application-wide CSP. Governing brief: `CLAUDE.md` (repo root). Design: `docs/ARCHITECTURE.md`. Plan: `docs/PRODUCT_ROADMAP.md`.
 
 ## Working agreement (since 2026-12-03)
 - Claude Code is the primary implementation agent (CLAUDE.md section 1): it edits, builds, tests, packages and commits directly, and reports real results only. The owner reviews builds and makes product, security, cost and irreversible decisions.
@@ -29,6 +29,7 @@ Last updated: 2026-12-10, M5.5 automatic mode. Governing brief: `CLAUDE.md` (rep
 | M5.5 Automatic mode | Done (0.11.0) | see below |
 | D.1 File workspace (editor, backups, outside changes) | Done (0.12.0) | see below |
 | D.2 Asset browser (read-only) | Done (0.13.0) | see below |
+| Application-wide Content Security Policy | Done (0.14.0) | see below |
 
 ## Takeover audit (2026-12-03)
 **Implemented and working:** Tauri 2 + React 19 + TS + Vite 8 + Tailwind 4; Rust-owned SQLite (rusqlite, WAL, `user_version` migrations, schema v2); settings allowlist; read-only scanner (no symlinks, depth 8, caps, skip lists); import with canonical paths and `ON CONFLICT DO NOTHING`; detail page; display-name rename, archive flag, note; `missing` flag; native folder pickers in Rust (UI never supplies paths to register).
@@ -56,7 +57,7 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
 ## Known limitations
 - E2E runs on Linux only (tauri-driver has no macOS support; Windows needs Edge WebDriver, not set up).
 - Runner cancellation on Windows is implemented (taskkill /T) but untested.
-- CSP is still `null` (template default). Tightening it needs a way to verify the running webview; scheduled with E2E.
+- The Content Security Policy (0.14.0) is runtime-verified on Linux only; Windows and macOS rely on the same policy and unit tests.
 - Windows canonical paths carry the `\\?\` prefix; must be normalised (e.g. `dunce`) before Windows users register projects.
 - Studio cannot see Explainroo commands started from a terminal (see ARCHITECTURE addendum M3.2).
 
@@ -136,8 +137,17 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
 - The development disk was full (100%) during this cycle; Studio's own debug build cache (49 GB, regenerable) was removed. Nothing else was deleted.
 - Tests: Rust 149, frontend 121, E2E 28/28.
 
+## Application-wide Content Security Policy (2026-12-15, 0.14.0)
+- Owner-approved security change. The audit, the policy, its exceptions and the tests are in the ARCHITECTURE addendum.
+- **Code:** policy in `tauri.conf.json`; `services/csp.rs` (adds the media server's exact origin at start-up, navigation allow-list); main window built in `lib.rs` with `on_navigation` and `on_new_window`; media server started eagerly; `src/lib/csp.ts` (style nonce for CodeMirror, violation recorder).
+- **Tests:** Rust 157, frontend 123, E2E 31/31 on the release build.
+  - The full normal-use session records no refusals.
+  - Inline script, `eval`, `new Function`, string timers, unnonced styles, other origins (including another loopback port), plugins, frames, form posts, `<base>`, workers, and `fetch` to the network or the media server are all refused.
+  - `window.open` and navigation away are refused.
+- **First E2E run:** one failure, in the test's own matching. WebKit reports `style-src-elem` and `script-src-elem`; the test now accepts the specific directive names.
+
 ## Next step
-Owner decision on the recommendations in PRODUCT_ROADMAP (Content Security Policy first), then Phase F (providers and credentials).
+Phase F (providers and credentials), as approved by the owner once the CSP is released.
 
 ## History (pre-takeover verification notes)
 

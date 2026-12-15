@@ -4,7 +4,20 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.13.0 (not a published release)._
+_Local build 0.14.0 (not a published release)._
+
+### Security (0.14.0)
+- **Application-wide Content Security Policy:**
+  - The app's window loads scripts and styles only from the app itself, with no `unsafe-inline` and no `unsafe-eval`.
+  - It talks to the backend only through Tauri IPC and loads media only from Studio's own local media server (its exact address, not any local port).
+  - Plugins, frames, form posts and `<base>` are refused. The previous build had no policy at all.
+  - CodeMirror's style sheet is allowed through a per-load nonce instead of `unsafe-inline`.
+- The window can no longer navigate away from the app (links, `location` changes) or open new windows; such attempts are refused and logged. External files and pages are still opened by Studio through the system's opener.
+- Refusals are recorded for diagnostics (`window.__STUDIO_CSP_VIOLATIONS__`, logged to the console); the end-to-end tests require that normal use causes none.
+- Added `SECURITY.md` (reporting and the security model in brief).
+
+### Changed (0.14.0)
+- The local media server now starts when Studio starts, instead of on the first preview, so the policy can name its address.
 
 ### Added (0.13.0)
 - **Assets** page for each project (the **Assets** button on the project page): every file in `assets/` as a grid with thumbnails, size and format, image dimensions, and audio/video duration.

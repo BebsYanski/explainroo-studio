@@ -15,9 +15,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
-#[derive(Default)]
+/// Started once, when Studio starts, so its exact origin can go into the app's Content Security
+/// Policy (`services::csp`). If it could not start, previews report that error; it is not retried
+/// on another port, which the policy would not allow anyway.
 pub struct MediaServer {
-    inner: Mutex<Option<Running>>,
+    state: Result<Running, String>,
 }
 
 struct Running {
@@ -33,17 +35,23 @@ pub(crate) fn token() -> Result<String, String> {
 }
 
 impl MediaServer {
-    /// Registers a validated file and returns its URL. Starts the server on first use. The same
-    /// file keeps its token for the session.
+    /// Binds 127.0.0.1 on a free port and starts serving.
+    pub fn start() -> Self {
+        Self { state: start() }
+    }
+
+    /// `http://127.0.0.1:<port>`, or `None` if the server did not start.
+    pub fn origin(&self) -> Option<String> {
+        self.state
+            .as_ref()
+            .ok()
+            .map(|r| format!("http://127.0.0.1:{}", r.port))
+    }
+
+    /// Registers a validated file and returns its URL. The same file keeps its token for the
+    /// session.
     pub fn url_for(&self, path: &Path) -> Result<String, String> {
-        let mut guard = self
-            .inner
-            .lock()
-            .map_err(|_| "media server lock".to_string())?;
-        if guard.is_none() {
-            *guard = Some(start()?);
-        }
-        let running = guard.as_ref().expect("started above");
+        let running = self.state.as_ref().map_err(Clone::clone)?;
         let mut files = running
             .files
             .lock()
@@ -254,7 +262,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let file = t.path().join("video.mp4");
         std::fs::write(&file, b"0123456789abcdef").unwrap();
-        let server = MediaServer::default();
+        let server = MediaServer::start();
         let url = server.url_for(&file).unwrap();
         let rest = url.strip_prefix("http://127.0.0.1:").unwrap();
         let (port, path) = rest.split_once('/').unwrap();

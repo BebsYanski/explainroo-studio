@@ -10,10 +10,43 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The media server starts first so the Content Security Policy can name its exact origin.
+    let media = services::media_server::MediaServer::start();
+    let mut context = tauri::generate_context!();
+    services::csp::apply(context.config_mut(), media.origin().as_deref());
+    let dev_url = context
+        .config()
+        .build
+        .dev_url
+        .clone()
+        .filter(|_| tauri::is_dev());
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
+            // The main window is built here (`create: false` in tauri.conf.json) so it can refuse
+            // navigation away from the app and new windows; see services::csp.
+            let main = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|w| w.label == "main")
+                .cloned()
+                .ok_or("tauri.conf.json has no main window")?;
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &main)?
+                .on_navigation(move |url| {
+                    let allowed = services::csp::is_app_url(url, dev_url.as_ref());
+                    if !allowed {
+                        eprintln!("[studio] refused navigation to {url}");
+                    }
+                    allowed
+                })
+                .on_new_window(|url, _| {
+                    eprintln!("[studio] refused a new window for {url}");
+                    tauri::webview::NewWindowResponse::Deny
+                })
+                .build()?;
             let dir = app.path().app_data_dir()?;
             let database = db::open(&dir.join("studio.db"))?;
             let observer = Arc::new(commands::runs::TauriObserver(app.handle().clone()));
@@ -39,7 +72,7 @@ pub fn run() {
             app.manage(services::files::Backups {
                 root: dir.join("backups").join("files"),
             });
-            app.manage(services::media_server::MediaServer::default());
+            app.manage(media);
             app.manage(Arc::new(services::assets::thumbs::Thumbs::new(
                 dir.join("cache").join("thumbnails"),
             )));
@@ -110,7 +143,7 @@ pub fn run() {
             commands::assets::open_asset,
             commands::assets::reveal_asset
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app, event| {
             // No process may outlive Studio: stop active runs when the app exits.

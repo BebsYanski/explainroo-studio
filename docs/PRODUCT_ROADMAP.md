@@ -37,7 +37,7 @@ Legend: **Done** · **Next** · Planned · Proposed (needs owner decision) · Id
 **D.1 File workspace (done, 0.12.0):** file list and editor with backup-before-save, restore, external-modification detection, atomic write, JSON validation; CodeMirror 6 lazy-loaded (see ARCHITECTURE, D.1 addendum). **D.2 Asset browser (done, 0.13.0):** read-only grid with thumbnails (cached in Studio's folder), image/audio/video previews, metadata, filters and sorting, reference states (referenced, missing, can't tell, no reference found), outside-change refresh, open and show in folder. Still open: duplicate project (ARCHITECTURE section 5).
 
 **Proposed next (owner decision):**
-- *Set a Content Security Policy* (essential, small): the app runs with `csp: null`; a policy limited to the app, data: images and the loopback media server reduces the impact of any injected content. Needs one E2E pass. Recommended before the provider work in Phase F, which brings API keys into the app.
+- ~~*Set a Content Security Policy*~~ **Done (0.14.0, owner-approved 2026-12-15):** application-wide policy with no `unsafe-inline`/`unsafe-eval` and the media server's exact origin, navigation and new-window refusal, E2E-verified (ARCHITECTURE, CSP addendum).
 - *Asset usage per scene* (useful, medium): show which scene uses each asset by mapping reference lines to the scene functions in scenes.js.
 - *Font preview* (nice to have, small): render a sample line with the font file.
 
@@ -53,7 +53,7 @@ Embedded player and metadata are done (M5.4, loopback media server). Remaining: 
 Declarative manifest (metadata, version range, capabilities, permissions, config schema), installed per user, disabled until explicitly trusted. No arbitrary executable code in v1.
 
 ## Phase H: Polish
-Accessibility pass, onboarding (first-run: locate Explainroo, add scan folder), performance, Content Security Policy (currently none) with E2E verification; see Phase D notes.
+Accessibility pass, onboarding (first-run: locate Explainroo, add scan folder), performance. (Content Security Policy done in 0.14.0.) Possible later hardening: E2E for WebView2 on Windows, so the policy is also verified at runtime there.
 
 ## Phase I: Delivery
 Linux `.deb` + AppImage (built locally now), Windows NSIS/MSI and macOS DMG via `release.yml`, installation guides per OS, signing/notarisation investigation, GitHub releases with checksums.

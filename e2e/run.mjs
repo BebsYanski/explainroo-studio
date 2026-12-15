@@ -728,6 +728,108 @@ try {
     if (treeHash(alpha) !== assetsBefore) throw new Error("project differs from what the test itself wrote");
     if (after === assetsBefore) throw new Error("sanity: the outside change should have changed the tree");
   });
+
+  // ---------- Content Security Policy (policy in tauri.conf.json, rules in services/csp.rs) ----------
+  const violations = () => cur.js("return (window.__STUDIO_CSP_VIOLATIONS__ || []).slice();");
+
+  await test("csp: the policy is active and normal use (IPC, editor, previews) caused no refusals", async () => {
+    // Tauri only puts a nonce on the carrier <style> when it serves index.html with a policy.
+    const nonce = await cur.js("return document.getElementById('csp-nonce')?.nonce || '';");
+    if (!/^\d+$/.test(nonce)) throw new Error(`no policy nonce on the carrier style: ${JSON.stringify(nonce)}`);
+    // CodeMirror's style sheet carries that nonce and applies (its base theme makes the editor a flex box).
+    await cur.route("#/projects/1/files");
+    await cur.waitText("h1", /^Files$/);
+    await cur.find(".cm-editor", 10000);
+    const display = await cur.js("return getComputedStyle(document.querySelector('.cm-editor')).display;");
+    if (display !== "flex") throw new Error(`CodeMirror styles were not applied (display: ${display})`);
+    const styled = await cur.js(
+      "return [...document.querySelectorAll('style')].filter(s => s.id !== 'csp-nonce' && s.textContent.includes('.cm-')).map(s => s.nonce);",
+    );
+    if (!styled.length || styled.some((n) => n !== nonce)) throw new Error(`editor style sheets without the nonce: ${JSON.stringify(styled)}`);
+    // Everything this session did so far (IPC on every page, previews from the media server, the
+    // editor) ran under the policy; a single refusal means a missing exception.
+    const seen = await violations();
+    if (seen.length) throw new Error("unexpected refusals: " + JSON.stringify(seen));
+  });
+
+  await test("csp: unauthorized origins, inline script, eval, plugins, frames, base and forms are refused", async () => {
+    // A real media-server URL: allowed for <video>, but fetch() must still be refused.
+    await cur.route("#/projects/1/assets");
+    await cur.click(tile("assets/clip.mp4, Referenced"));
+    await cur.waitFor(async () => (await cur.js("return document.querySelector('aside video')?.readyState ?? 0;")) >= 1, "video plays from the media server", 15000);
+    const media = await cur.js("return document.querySelector('aside video').src;");
+    const result = await cur.js(`
+      const out = {};
+      const s = document.createElement('script');
+      s.textContent = 'window.__inlineRan = true';
+      document.head.append(s);
+      out.inline = window.__inlineRan === true;
+      try { eval('1 + 1'); out.eval = 'ran'; } catch (e) { out.eval = e.name; }
+      try { new Function('return 1')(); out.fn = 'ran'; } catch (e) { out.fn = e.name; }
+      try { setTimeout('window.__timerRan = true', 0); } catch (e) {}
+      const st = document.createElement('style');
+      st.textContent = 'body { outline: 7px solid red; }';
+      document.head.append(st);
+      out.style = getComputedStyle(document.body).outlineWidth;
+      const add = (html) => { const d = document.createElement('div'); d.innerHTML = html; document.body.append(d); };
+      add('<img src="http://127.0.0.1:9/other-port.png"><img src="https://example.com/x.png">');
+      add('<video src="https://example.com/x.mp4"></video><object data="https://example.com/x.swf"></object>');
+      add('<iframe src="https://example.com/"></iframe>');
+      const f = document.createElement('form'); f.action = 'https://example.com/post'; f.method = 'post'; document.body.append(f);
+      try { f.requestSubmit(); } catch (e) {}
+      const b = document.createElement('base'); b.href = 'https://example.com/'; document.head.append(b);
+      try { new Worker('data:text/javascript,1'); out.worker = 'ran'; } catch (e) { out.worker = e.name; }
+      return out;
+    `);
+    // fetch() may reach only Tauri IPC: not other sites, and not the media server either.
+    // (WebDriver waits for a returned promise.)
+    const fetches = await cur.js(
+      `const tryFetch = (u) => fetch(u).then(() => 'allowed', (e) => e.name);
+       return Promise.all([tryFetch('https://example.com/'), tryFetch(arguments[0])]);`,
+      media.startsWith("http://127.0.0.1:") ? media : "http://127.0.0.1:9/",
+    );
+    if (!media.startsWith("http://127.0.0.1:")) console.log("       (no media URL on screen; fetched another loopback port instead)");
+    await sleep(800);
+    const timerRan = await cur.js("return window.__timerRan === true;");
+    if (result.inline) throw new Error("an inline script ran");
+    if (result.eval === "ran" || result.fn === "ran" || timerRan) throw new Error(`string evaluation ran: ${JSON.stringify(result)}`);
+    if (result.style === "7px") throw new Error("a style element without the nonce applied");
+    if (fetches.some((r) => r === "allowed")) throw new Error(`fetch reached a non-IPC origin: ${JSON.stringify(fetches)}`);
+    const seen = await violations();
+    // WebKit reports the specific form (style-src-elem, script-src-elem) of the directive that applied.
+    const by = (d) => seen.filter((v) => v.directive === d || v.directive.startsWith(d + "-"));
+    const want = {
+      "script-src": "inline script / eval",
+      "style-src": "inline style",
+      "img-src": "other origins",
+      "media-src": "other origins",
+      "object-src": "plugins",
+      "frame-src": "frames",
+      "connect-src": "fetch",
+      "worker-src": "workers",
+      "form-action": "form posts",
+      "base-uri": "base element",
+    };
+    const missingRefusals = Object.keys(want).filter((d) => !by(d).length);
+    if (missingRefusals.length) throw new Error("no refusal recorded for " + missingRefusals.join(", ") + "; seen: " + JSON.stringify(seen));
+    const imgs = by("img-src").map((v) => v.blocked).join(" ");
+    if (!by("connect-src").some((v) => v.blocked.startsWith(new URL(media).origin))) throw new Error("fetch to the media server was not refused by connect-src");
+    if (!imgs.includes("127.0.0.1:9") || !imgs.includes("example.com")) throw new Error("img-src refusals: " + imgs);
+    console.log(`       refused: ${[...new Set(seen.map((v) => v.directive))].join(", ")}; eval: ${result.eval}; worker: ${result.worker}`);
+  });
+
+  await test("csp: the window cannot navigate away from the app or open new windows", async () => {
+    const before = await cur.js("return location.href;");
+    const opened = await cur.js("const w = window.open('https://example.com/'); return w === null ? 'null' : 'window';");
+    await cur.js("setTimeout(() => { location.href = 'https://example.com/'; }, 0); return true;");
+    await sleep(1500);
+    const handles = await wd("GET", cur.p("/window/handles"));
+    if (handles.length !== 1) throw new Error(`a new window opened (${handles.length} windows, window.open gave ${opened})`);
+    const now = await cur.js("return location.href;");
+    if (new URL(now).origin !== new URL(before).origin) throw new Error(`navigated away to ${now}`);
+    await cur.route("#/");
+    await cur.waitText("h1", /^Dashboard$/);
+  });
 } catch (e) {
   results.push([false, "suite setup", e]);
   console.log("  FAIL suite setup: " + e.message + (driverErr ? "\n" + driverErr.slice(-2000) : ""));

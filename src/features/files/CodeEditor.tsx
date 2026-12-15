@@ -8,6 +8,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
 import { tags as t } from "@lezer/highlight";
+import { styleNonce } from "../../lib/csp";
 
 /** Colours from the app's tokens, so the editor follows the light and dark themes. */
 const theme = EditorView.theme({
@@ -78,6 +79,8 @@ export default function CodeEditor({
           ...languageFor(language),
           theme,
           syntaxHighlighting(highlight),
+          // The style sheet CodeMirror injects must carry the policy nonce (no unsafe-inline).
+          EditorView.cspNonce.of(styleNonce()),
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({ "aria-label": label }),
           EditorView.updateListener.of((u) => {

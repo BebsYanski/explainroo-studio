@@ -323,7 +323,8 @@ State: React state + a small store (Zustand only if needed). No router/state lib
 - All path arguments are canonicalized and must lie inside a registered project directory (or an explicitly chosen directory for import). `..` and symlink escapes are rejected.
 - Only the runner can start processes, only from `stages.json` templates, with argv arrays. No generic command endpoint.
 - External opens use `xdg-open <path>` and the configured editor command via argv, never a shell string.
-- Media preview uses Tauri's asset protocol with the scope limited to registered project paths.
+- Media preview uses a loopback media server (127.0.0.1, random port, per-file random tokens, Host check), not Tauri's asset protocol (WebKitGTK cannot play media from custom schemes).
+- Content Security Policy and navigation rules for the webview: see the addendum "Application-wide Content Security Policy".
 
 ## 10. File editing safety
 Save = (1) re-stat and compare mtime/size to what the editor loaded; if changed externally (VS Code), prompt "overwrite / reload / save as"; (2) copy the current file to `backups/...`; (3) write to a temp file in the same directory and rename. JSON files are validated before save. `video.json` is the only file Studio may also change through `explainroo set` (never by hand-patching). Nothing is deleted.
@@ -556,4 +557,91 @@ Q7 Automatic mode runs only the stages you tick, in the fixed order, stops at th
 - **Lazy UI:** tiles render 120 at a time (more when the end scrolls into view); each tile asks for its thumbnail and details only when near the viewport, through a queue of four, cached per file version.
 - **Outside changes:** the page polls a signature (names, sizes and times of assets and reference sources) every 4 s and reloads the listing when it changes.
 - **Open / Show in folder** use the opener plugin from Rust after the same validation; the webview still has no file-system permission.
-- **Note:** the app currently runs without a Content Security Policy (`tauri.conf.json`: `csp: null`). Adding one is on the roadmap (Phase H); the asset browser needs `img-src data: http://127.0.0.1:*` and `media-src http://127.0.0.1:*`.
+- **Note (superseded in 0.14.0):** the app ran without a Content Security Policy at this point. See the next addendum.
+
+## Addendum: Application-wide Content Security Policy (2026-12-15, 0.14.0)
+
+Owner decision (2026-12-15): add a restrictive application-wide CSP before Phase F.
+
+### Audit (before the change)
+
+- **Configuration:** `app.security.csp` was `null` (no policy at all). Capabilities grant the webview `core:default` only; no fs, shell or http plugin. Dialogs and the opener are called from Rust commands.
+- **Origins the frontend uses:**
+  - **The app itself:** `tauri://localhost` on Linux and macOS; `http://tauri.localhost` on Windows.
+  - **Tauri IPC:** commands go through `fetch` to `ipc://localhost` (`http://ipc.localhost` on Windows). If that fetch fails, Tauri silently falls back to `postMessage`, so a mistake here would not show up as a broken app.
+  - **Events:** Rust-to-page events are injected natively (`evaluate_script`) and are not subject to the CSP.
+  - **Media server:** `http://127.0.0.1:<random port>`. Used by `<img>` (full asset previews), `<audio>` and `<video>`. Nothing calls `fetch()` on it.
+  - **`data:` images:** asset thumbnails, small images and SVGs (inlined by Rust), and stage output images (`read_output_image`).
+  - **Nothing else:** no external origins, no web fonts (system font stack), no workers, no iframes, no `blob:` URLs.
+- **Scripts:** one Vite module bundle plus one lazily imported chunk (the CodeMirror editor), both from the app's own assets. No inline scripts and no `eval`/`new Function` in the bundle (checked in `dist/`). Tauri's own initialisation scripts are injected natively.
+- **Styles:**
+  - Tailwind compiles to one linked stylesheet.
+  - React `style={}` props and CodeMirror's per-element styles are set through the style API, which the CSP does not restrict.
+  - **CodeMirror theme:** CodeMirror (`style-mod`) writes its theme into a `<style>` element. That would need `'unsafe-inline'` unless the element carries a nonce.
+  - React's `<style precedence>` hoisting appears in the bundle but is unused.
+- **Navigation:** the CSP does not cover top-level navigation or `window.open`. The window was created from the config with no navigation handler.
+
+### Policy
+
+The policy is in `src-tauri/tauri.conf.json`. `services/csp.rs` adds only the media server's origin at start-up.
+
+| Directive | Sources | Why |
+|---|---|---|
+| `default-src` | `'none'` | Anything not listed below is refused. |
+| `script-src` | `'self'` | The app's bundle only. No `'unsafe-inline'`, no `'unsafe-eval'`. |
+| `style-src` | `'self'` + per-load nonce | Tailwind stylesheet; CodeMirror's sheet via the nonce (below). No `'unsafe-inline'`. |
+| `img-src` | `'self'` `data:` *media origin* | App icon; Rust-made `data:` thumbnails and output images; full previews. |
+| `media-src` | *media origin* | Audio and video previews only. |
+| `font-src` | `'self'` | No web fonts today; nothing external. |
+| `connect-src` | `ipc:` `http://ipc.localhost` | Tauri IPC only (the second form is Windows). Not the media server, not the network. |
+| `object-src` | `'none'` | No plugins. |
+| `base-uri` | `'none'` | A `<base>` element cannot redirect relative URLs. |
+| `form-action` | `'none'` | No form posts anywhere. |
+| `frame-src` / `frame-ancestors` | `'none'` | No frames, and the app cannot be framed. |
+| `worker-src` / `manifest-src` | `'none'` | Unused. |
+
+### Exceptions and how they are kept narrow
+
+1. **The media origin is decided at runtime.** The media server's port is random.
+   - Allowing every loopback port (`http://127.0.0.1:*`) would let the page reach any local service.
+   - Instead, the server now starts before the app is built (`MediaServer::start`), and `csp::apply` adds its exact origin, `http://127.0.0.1:<port>`, to `img-src` and `media-src` only.
+   - If the server cannot start, the policy stays as configured (`media-src 'none'`), and previews say why.
+2. **`data:` in `img-src`.** Thumbnails and output images are sent by Rust as data URLs. `data:` images cannot run script. `data:` is allowed in no other directive; a test enforces this.
+3. **The style nonce.** `index.html` has an empty `<style id="csp-nonce">`.
+   - Whenever it serves `index.html`, Tauri gives that element a fresh random nonce and adds the nonce to `style-src`.
+   - `src/lib/csp.ts` reads it, and the editor passes it to CodeMirror (`EditorView.cspNonce`).
+   - This avoids `'unsafe-inline'` for styles.
+4. **IPC has two forms** (`ipc:` and `http://ipc.localhost`), because Windows uses the second.
+
+### Navigation and windows
+
+The main window is built in `lib.rs` (`create: false` in the config) so that it can have handlers:
+- `on_navigation` allows only the app's own URLs (`csp::is_app_url`), plus the Vite dev server under `tauri dev`. Links and `location` changes to anything else are refused and logged.
+- `on_new_window` refuses every `window.open`.
+- External pages and files are still opened only by Rust commands through the opener.
+
+### Diagnostics
+
+`src/lib/csp.ts` records every refusal (`securitypolicyviolation`) in `window.__STUDIO_CSP_VIOLATIONS__` (at most 50) and logs it to the console, so a missing exception shows up instead of failing silently. E2E asserts that this list is empty after a full session of normal use.
+
+### Tests
+
+- **Rust (`services/csp.rs`):**
+  - the configured and the runtime policy contain no unsafe keywords, wildcards, scheme-wide sources or stray `data:`;
+  - the required `'none'` directives are present;
+  - only `img-src` and `media-src` change at runtime, and the media origin matches the server's URLs;
+  - the main window is not auto-created;
+  - the navigation allow-list.
+- **Frontend:** the nonce reader and the violation recorder.
+- **E2E on the release build (WebKitGTK):**
+  - the policy is active (a nonce is present);
+  - CodeMirror's sheet carries the nonce and applies;
+  - a full session (IPC on every page, editing and saving, image, audio and video previews, thumbnails) records no refusals;
+  - inline script, `eval`, `new Function`, string timers, unnonced styles, images and media from other origins (including another loopback port), plugins, frames, form posts, `<base>` and `fetch` to the network or the media server are refused;
+  - `window.open` and navigation away are refused.
+
+### Limits
+
+- **Platform coverage:** behaviour is verified at runtime on Linux (WebKitGTK). Windows (WebView2) and macOS (WKWebView) run the Rust and frontend tests in CI, but no E2E, because tauri-driver does not support macOS.
+- **Dev mode:** the Vite dev server (`npm run tauri dev`) is loaded directly and gets no policy. Only built apps are protected.
+- **Media server responses:** these keep their own stricter policy (`default-src 'none'; sandbox`), so an SVG opened directly cannot run script.
