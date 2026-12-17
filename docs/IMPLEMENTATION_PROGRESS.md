@@ -216,9 +216,11 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
 - **Studio:** both switches go to every Explainroo process (except the offline catalogue run); `probe_no_retry`; the `retriesUnsupported` blocker; the runner drain fix. Real-code probes (read-only, local stand-in only): the production checkout supports neither switch, the patched clone both.
 - **Owner instructions for the one real test:** [F2_REAL_TEST.md](F2_REAL_TEST.md).
 
-## Next step
-The owner:
-1. reviews the Explainroo patch and approves merging it into the production checkout;
-2. installs 0.16.1 and saves the ElevenLabs key in Provider keys.
+## Explainroo isolation patch merged (2026-12-17, owner-approved)
+- **Before:** the production checkout was clean on `main` at `1916129`. Recovery point: local tag `studio-recovery-before-env-only`.
+- **Merge:** a fast-forward to `099b6c3`, keeping the reviewed commits `5ebd7a4`, `3a5c340` and `099b6c3` exactly (7 files, nothing else). Working tree clean afterwards; nothing pushed; no `.env` file, credential or project touched (none exist in the checkout or settings folder; no project file changed).
+- **Regression tests in production:** 216/216 (the patch's own tests plus keys, connect, services, voice providers, paid speech, connected CLI and Cartesia).
+- **Studio 0.16.1 probes on production:** isolation supported = true, no-retry supported = true (both false before the merge).
 
-Then the single real test runs on the scratch project.
+## Next step
+The owner runs the single real ElevenLabs test following [F2_REAL_TEST.md](F2_REAL_TEST.md); afterwards Studio's results are reported read-only. F.3, F.4 and Cartesia stay on hold.

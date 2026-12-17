@@ -2,9 +2,11 @@
 
 Exactly one Voice run, on the disposable scratch project, with your existing ElevenLabs key on the Free plan. No other generation, no retry, no plan change.
 
-**Before you start**, both of these must be true. Studio checks them and refuses the paid run otherwise:
-1. **The Explainroo isolation patch is merged into your production checkout,** after you have reviewed the diff and approved it. Studio proves both switches work before any paid run (`EXPLAINROO_ENV_FILES=0` keeps `.env` key files out; `EXPLAINROO_ELEVENLABS_RETRIES=0` means each request is sent once).
-2. **Studio 0.16.1 is installed.** 0.16.0 must not be used for this test: it does not require the no-retry switch.
+**Prerequisites (done 2026-12-17):**
+- **Explainroo isolation patch merged** into the production checkout `~/Projects/AI-Video-Projects/explainroo`. `main` is now at `099b6c3` (fast-forward of `5ebd7a4`, `3a5c340`, `099b6c3`).
+- **Recovery point:** the local tag `studio-recovery-before-env-only` (at `1916129`).
+- **Switches verified:** Studio 0.16.1's own probes against that checkout report both switches supported. `EXPLAINROO_ENV_FILES=0` keeps `.env` key files out; `EXPLAINROO_ELEVENLABS_RETRIES=0` sends each request once.
+- **Use 0.16.1, not 0.16.0:** 0.16.0 does not require the no-retry switch.
 
 ## 1. Install Studio 0.16.1
 
@@ -63,7 +65,7 @@ On the same card, open **Voices**.
    - `ElevenLabs requests are sent once, never retried`
 4. **Do not run it again**, whatever the outcome. If it fails (for example quota, a refused voice, or a busy answer), stop and tell me. Nothing is retried automatically.
 
-## 8. Afterwards
+## 8. Afterwards (and if anything looks wrong)
 
 1. Set **Paid voices** back to **Blocked**.
 2. Tell me the run finished. I will then report, read-only:
@@ -73,3 +75,5 @@ On the same card, open **Voices**.
    - **In Studio:** that the run is recorded as verified, with the spend shown.
 
 **Optional:** remove the key afterwards (**Provider keys › Remove**) if you don't want Studio to keep it.
+
+**If you ever need to undo the Explainroo change:** `git -C ~/Projects/AI-Video-Projects/explainroo reset --hard studio-recovery-before-env-only`. Only do this when the checkout has no other changes. Studio will then refuse paid voices again.
