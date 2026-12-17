@@ -1,7 +1,7 @@
 From 5ebd7a44589499e660ed8011eeba6dc39f62c9bd Mon Sep 17 00:00:00 2001
 From: BebsYanski <bebongnchuy@gmail.com>
 Date: Tue, 15 Dec 2026 21:38:15 +0100
-Subject: [PATCH 1/2] EXPLAINROO_ENV_FILES=0: keys and settings from the
+Subject: [PATCH 1/3] EXPLAINROO_ENV_FILES=0: keys and settings from the
  environment only
 
 A caller that hands over every key itself, like Explainroo Studio, can set
@@ -255,7 +255,7 @@ index 0000000..5c16ceb
 From 3a5c34093cf398c6be45b612939ff1ca2fe4c3a2 Mon Sep 17 00:00:00 2001
 From: BebsYanski <bebongnchuy@gmail.com>
 Date: Wed, 16 Dec 2026 16:23:21 +0100
-Subject: [PATCH 2/2] EXPLAINROO_ELEVENLABS_RETRIES=0: send each ElevenLabs
+Subject: [PATCH 2/3] EXPLAINROO_ELEVENLABS_RETRIES=0: send each ElevenLabs
  request once
 
 A busy answer (429 or 5xx) then ends the command instead of getting two
@@ -380,6 +380,111 @@ index 0000000..0c1f0da
 +    assert.equal(normal.seen.length, 3, `requests: ${normal.seen.join(', ')}`);
 +  });
 +}
+-- 
+2.53.0
+
+
+From 099b6c3797c5f8b2f23113993859e06f87034f26 Mon Sep 17 00:00:00 2001
+From: BebsYanski <bebongnchuy@gmail.com>
+Date: Thu, 17 Dec 2026 20:09:50 +0100
+Subject: [PATCH 3/3] Tests: the paid speech path sends exactly one request
+ with EXPLAINROO_ELEVENLABS_RETRIES=0
+
+HTTP 429, 500 and 503 through the real voice command against a local
+stand-in: one request with the switch, three without. A dropped
+connection is never sent again either way. A .env file cannot set the
+switch. Tests only.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ test/elevenlabs-retries.test.js | 77 +++++++++++++++++++++++++++++++++
+ 1 file changed, 77 insertions(+)
+
+diff --git a/test/elevenlabs-retries.test.js b/test/elevenlabs-retries.test.js
+index 0c1f0da..c974df6 100644
+--- a/test/elevenlabs-retries.test.js
++++ b/test/elevenlabs-retries.test.js
+@@ -57,3 +57,80 @@ for (const status of [429, 503]) {
+     assert.equal(normal.seen.length, 3, `requests: ${normal.seen.join(', ')}`);
+   });
+ }
++
++// The paid path: the real `voice` command buying one sentence from a local stand-in.
++// mode: a status code to answer with, or 'drop' to close the connection without an answer.
++async function speechServer(t, mode) {
++  const seen = [];
++  const server = http.createServer((req, res) => {
++    seen.push(`${req.method} ${req.url.split('?')[0]}`);
++    if (mode === 'drop') return req.socket.destroy();
++    res.writeHead(mode, { 'Content-Type': 'application/json' });
++    res.end('{"detail":{"status":"busy"}}');
++  });
++  await new Promise((r) => server.listen(0, '127.0.0.1', r));
++  t.after(() => server.close());
++  return { url: `http://127.0.0.1:${server.address().port}`, seen };
++}
++
++function paidProject(t, { envFile = '' } = {}) {
++  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'explainroo-paid-retries-'));
++  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
++  const dir = path.join(root, 'p');
++  fs.mkdirSync(dir);
++  fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify({ title: 'T', voice: { provider: 'elevenlabs', id: 'voice-1' }, music: false }));
++  fs.writeFileSync(path.join(dir, 'script.md'), '# T\n\n## intro\nOne short sentence.\n');
++  fs.writeFileSync(path.join(dir, 'scenes.js'), 'export default { intro(s) {} };\n');
++  const settings = path.join(root, 'settings');
++  fs.mkdirSync(settings);
++  if (envFile) for (const d of [dir, settings]) fs.writeFileSync(path.join(d, '.env'), envFile);
++  return { dir, settings };
++}
++
++function voiceRun(project, url, extra) {
++  return new Promise((resolve) => {
++    const child = spawn(process.execPath, [bin, 'voice', project.dir, '--json'], {
++      cwd: project.dir,
++      env: { PATH: process.env.PATH, HOME: process.env.HOME, EXPLAINROO_CONFIG: project.settings, EXPLAINROO_OFFLINE: '1', EXPLAINROO_ELEVENLABS_URL: url, ELEVENLABS_API_KEY: 'test-key-not-real', ...extra },
++    });
++    let out = '';
++    child.stdout.on('data', (d) => (out += d));
++    child.stderr.on('data', (d) => (out += d));
++    child.on('close', (code) => resolve({ code, out }));
++  });
++}
++
++const speech = (seen) => seen.filter((s) => s.startsWith('POST /v1/text-to-speech/')).length;
++
++for (const mode of [429, 500, 503]) {
++  test(`paid speech, HTTP ${mode}: exactly one request with the switch, three without`, async (t) => {
++    const one = await speechServer(t, mode);
++    const r1 = await voiceRun(paidProject(t), one.url, { EXPLAINROO_ELEVENLABS_RETRIES: '0' });
++    assert.notEqual(r1.code, 0, r1.out);
++    assert.deepEqual(one.seen, ['POST /v1/text-to-speech/voice-1'], r1.out);
++
++    const three = await speechServer(t, mode);
++    const r3 = await voiceRun(paidProject(t), three.url, {});
++    assert.notEqual(r3.code, 0);
++    assert.equal(speech(three.seen), 3, three.seen.join(', '));
++  });
++}
++
++test('paid speech, dropped connection: one request with or without the switch (never sent again)', async (t) => {
++  for (const extra of [{ EXPLAINROO_ELEVENLABS_RETRIES: '0' }, {}]) {
++    const s = await speechServer(t, 'drop');
++    const r = await voiceRun(paidProject(t), s.url, extra);
++    assert.notEqual(r.code, 0);
++    assert.equal(speech(s.seen), 1, `${JSON.stringify(extra)}: ${s.seen.join(', ')}`);
++  }
++});
++
++// (That a .env file cannot set EXPLAINROO_ENV_FILES is tested in env-files.test.js.)
++test('a .env file cannot set EXPLAINROO_ELEVENLABS_RETRIES', async (t) => {
++  const s = await speechServer(t, 503);
++  // The switch in the project .env and in the settings .env, not in the environment: ignored.
++  const project = paidProject(t, { envFile: 'EXPLAINROO_ELEVENLABS_RETRIES=0\n' });
++  const r = await voiceRun(project, s.url, {});
++  assert.notEqual(r.code, 0);
++  assert.equal(speech(s.seen), 3, s.seen.join(', '));
++});
 -- 
 2.53.0
 
