@@ -157,6 +157,7 @@ fn only_voice_listing_commands_are_allowed_as_checks() {
 // ---------- with a fake Explainroo (needs Node, like Explainroo itself) ----------
 
 const FAKE: &str = r#"
+(function () {
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const args = process.argv.slice(2);
 const here = __dirname;
@@ -185,6 +186,19 @@ if (args[0] === 'services') {
   console.log(JSON.stringify(doc));
   process.exit(0);
 }
+if (args[0] === 'voices' && process.env.EXPLAINROO_ELEVENLABS_URL) {
+  // Like the real connector: up to 3 tries on 503, one with the switch (mode 'retries' ignores it).
+  (async () => {
+    const tries = process.env.EXPLAINROO_ELEVENLABS_RETRIES === '0' && mode !== 'retries' ? 1 : 3;
+    for (let i = 0; i < tries; i++) {
+      const r = await fetch(process.env.EXPLAINROO_ELEVENLABS_URL + '/v2/voices').catch(() => null);
+      if (r && r.ok) break;
+    }
+    console.log(JSON.stringify({ error: 'ElevenLabs is busy. Try again in a moment.' }));
+    process.exit(1);
+  })();
+  return;
+}
 if (args[0] === 'voices') {
   console.error('debug: using key ' + key);
   if (key.endsWith('-good')) { console.log(JSON.stringify({ voices: [{ name: 'A', id: '1', labels: {} }, { name: 'B', id: '2', labels: {} }], echo: key })); process.exit(0); }
@@ -193,6 +207,7 @@ if (args[0] === 'voices') {
   console.log(JSON.stringify({ error: 'something else went wrong with ' + key })); process.exit(1);
 }
 process.exit(2);
+})();
 "#;
 
 struct Fake {
@@ -371,7 +386,12 @@ fn isolation_support_is_proven_by_behaviour_not_by_version() {
     assert_eq!(probe_isolation(&f.er, &f.iso), Ok(true));
     let r = report(&f, "services");
     assert_eq!(r["args"], json!(["services", "voice", "--json"]));
-    assert!(names(&r).contains(&"EXPLAINROO_ENV_FILES".to_string()));
+    for (k, _) in studio_switches() {
+        assert!(
+            names(&r).contains(&k),
+            "{k} missing from the isolation probe"
+        );
+    }
     assert!(
         names(&r).iter().all(|n| !is_withheld(n)),
         "no credential in the probe"
@@ -415,7 +435,7 @@ fn the_stage_key_plan_sees_isolation_and_stored_keys_without_reading_them() {
     let vault = std::sync::Arc::new(Vault::new(store.clone(), db));
     let keys = StageKeys::new(vault.clone(), f.iso.clone());
     let plan = keys.plan(Some(&f.er));
-    assert_eq!(plan.isolation, Some(true));
+    assert_eq!((plan.isolation, plan.no_retry), (Some(true), Some(true)));
     assert!(plan.keys.is_empty());
     vault
         .save(
@@ -462,5 +482,55 @@ fn real_explainroo_isolation() {
     let t = tempfile::tempdir().unwrap();
     let got = probe_isolation(&er, t.path()).unwrap();
     println!("REAL EXPLAINROO {root}: isolation supported = {got}");
+    assert_eq!(got.to_string(), expect);
+}
+
+#[test]
+fn no_retry_support_is_proven_against_a_local_stand_in_never_elevenlabs() {
+    let Some(f) = fake() else { return };
+    assert_eq!(probe_no_retry(&f.er, &f.iso), Ok(true));
+    let r = report(&f, "voices");
+    assert!(
+        r["names"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n == "EXPLAINROO_ELEVENLABS_RETRIES")
+    );
+    std::fs::write(f.bin.join("mode"), "retries").unwrap();
+    assert_eq!(probe_no_retry(&f.er, &f.iso), Ok(false));
+    assert!(empty_dir(&f.iso));
+}
+
+#[test]
+fn every_studio_switch_is_sent_to_key_checks() {
+    let Some(f) = fake() else { return };
+    let key = Secret::new("sk-canary-0123456789-good".into());
+    check_key(&f.er, &f.iso, "elevenlabs", &key).unwrap();
+    let n = names(&report(&f, "voices"));
+    for (k, _) in studio_switches() {
+        assert!(n.contains(&k), "{k} missing");
+    }
+}
+
+/// `STUDIO_REAL_EXPLAINROO=<folder> STUDIO_EXPECT_NO_RETRY=true|false cargo test --lib real_explainroo_no_retry`
+#[test]
+fn real_explainroo_no_retry() {
+    let (Ok(root), Ok(expect)) = (
+        std::env::var("STUDIO_REAL_EXPLAINROO"),
+        std::env::var("STUDIO_EXPECT_NO_RETRY"),
+    ) else {
+        eprintln!("skipped: set STUDIO_REAL_EXPLAINROO and STUDIO_EXPECT_NO_RETRY");
+        return;
+    };
+    let node = probe::which("node").expect("node on PATH");
+    let er = Explainroo {
+        path_env: crate::services::environment::child_path(&node),
+        entry: PathBuf::from(&root).join("bin/explainroo.js"),
+        node,
+    };
+    let t = tempfile::tempdir().unwrap();
+    let got = probe_no_retry(&er, t.path()).unwrap();
+    println!("REAL EXPLAINROO {root}: no-retry supported = {got}");
     assert_eq!(got.to_string(), expect);
 }

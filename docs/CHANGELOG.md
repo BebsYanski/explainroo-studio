@@ -4,7 +4,21 @@ All notable changes to Explainroo Studio. Format: [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
-_Local build 0.16.0 (not a published release)._
+_Local build 0.16.1 (not a published release)._
+
+### Security (0.16.1)
+- **Both isolation switches on every Explainroo process Studio starts:** stages, doctor, history, project creation, catalogs and key checks all get `EXPLAINROO_ENV_FILES=0` and `EXPLAINROO_ELEVENLABS_RETRIES=0`. An Explainroo that doesn't know them ignores them.
+  - The one exception is the offline catalogue run behind "Explainroo also has its own key". It receives no credential and only reports yes or no.
+- **A paid ElevenLabs run now also needs proof that each request is sent once.** Studio checks against its own local stand-in server; nothing reaches ElevenLabs. Otherwise preflight blocks the run (`retriesUnsupported`).
+
+### Fixed (0.16.1)
+- **Lost output at the end of a run.** A run's last output lines could be lost when the computer was busy: Studio stopped reading 1 second after the process ended, even while it was still reading normally.
+  - It now keeps reading until the output ends, capped at 30 seconds.
+  - The short limit applies only when leftover processes hold the output open.
+  - Windows can't see leftover processes, so it keeps a fixed 5-second window.
+  - Found by an intermittently failing redaction test; present since the process runner was built (M4.1).
+
+_0.16.0:_
 
 ### Added (0.16.0)
 - **ElevenLabs voices through Studio (Phase F.2).**

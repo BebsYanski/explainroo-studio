@@ -72,7 +72,7 @@ writeFileSync(
     "{ const fs = require('node:fs'); const crypto = require('node:crypto');",
     "  const withheld = (n) => /(_API_KEY|_APIKEY|_TOKEN|_SECRET|_SECRET_KEY|_ACCESS_KEY|_PRIVATE_KEY|_PASSWORD|_PASSWD|_CREDENTIALS)$/i.test(n) || /^EXPLAINROO_.*_URL$/i.test(n) || /^(YOUTUBE_CLIENT_ID)$/.test(n);",
     "  const cfg = process.env.EXPLAINROO_CONFIG || null;",
-    "  fs.appendFileSync(" + JSON.stringify(join(tmp, "env-log.jsonl")) + ", JSON.stringify({ cmd: a[0], project: a[1] || null, filesOff: process.env.EXPLAINROO_ENV_FILES === '0', provider: a.includes('--provider') ? a[a.indexOf('--provider') + 1] : null, withheld: Object.keys(process.env).filter(withheld), config: cfg, configEntries: cfg && fs.existsSync(cfg) ? fs.readdirSync(cfg) : null, cwd: process.cwd(), cwdEntries: fs.readdirSync(process.cwd()) }) + '\\n'); }",
+    "  fs.appendFileSync(" + JSON.stringify(join(tmp, "env-log.jsonl")) + ", JSON.stringify({ cmd: a[0], project: a[1] || null, filesOff: process.env.EXPLAINROO_ENV_FILES === '0', noRetry: process.env.EXPLAINROO_ELEVENLABS_RETRIES === '0', retryProbe: !!process.env.EXPLAINROO_ELEVENLABS_URL, provider: a.includes('--provider') ? a[a.indexOf('--provider') + 1] : null, withheld: Object.keys(process.env).filter(withheld), config: cfg, configEntries: cfg && fs.existsSync(cfg) ? fs.readdirSync(cfg) : null, cwd: process.cwd(), cwdEntries: fs.readdirSync(process.cwd()) }) + '\\n'); }",
     "if (a[0] === 'services' && a.includes('--json')) {",
     "  const fs = require('node:fs');",
     "  const doc = JSON.parse(fs.readFileSync(" + JSON.stringify(resolve(import.meta.dirname, "../src-tauri/src/services/providers/fixtures/services-0.5.0.json")) + ", 'utf8'));",
@@ -84,6 +84,14 @@ writeFileSync(
     "  const off = process.env.EXPLAINROO_ENV_FILES === '0' && !noSwitch;",
     "  for (const s of doc.services) if (s.connected !== undefined) { const v = s.setup.env[0]; s.connected = !!process.env[v] || (!off && (cfgEnv.includes(v + '=') || (s.id === 'elevenlabs' && !cfg))); }",
     "  console.log(JSON.stringify(doc)); process.exit(0);",
+    "}",
+    // The retry probe points ElevenLabs at Studio's local stand-in: like the real connector, 1 try
+    // with the switch, 3 without ('retries' file next to this script = an Explainroo without it).
+    "if (a[0] === 'voices' && process.env.EXPLAINROO_ELEVENLABS_URL) {",
+    "  const tries = process.env.EXPLAINROO_ELEVENLABS_RETRIES === '0' && !require('node:fs').existsSync(" + JSON.stringify(join(tmp, "explainroo/retries")) + ") ? 1 : 3;",
+    // Synchronous (a child per request), so the rest of this flat script never runs first.
+    "  for (let i = 0; i < tries; i++) require('node:child_process').spawnSync(process.execPath, ['-e', 'fetch(process.argv[1]).catch(() => {})', process.env.EXPLAINROO_ELEVENLABS_URL + '/v2/voices']);",
+    "  console.log(JSON.stringify({ error: 'ElevenLabs is busy. Try again in a moment.' })); process.exit(1);",
     "}",
     "if (a[0] === 'voices' && a.includes('--provider')) {",
     "  const key = process.env.ELEVENLABS_API_KEY || process.env.CARTESIA_API_KEY || '';",
@@ -974,6 +982,13 @@ try {
     if (JSON.stringify(codes(r.blockers)) !== JSON.stringify(["isolationUnsupported"])) throw new Error("no switch: " + JSON.stringify(r.blockers));
     rmSync(join(fakeExplainroo, "no-switch"));
     writeFileSync(join(fakeExplainroo, "src/env.js"), "// fake, changed back\n");
+    // 3b. An Explainroo that would retry a busy ElevenLabs answer is refused too.
+    writeFileSync(join(fakeExplainroo, "retries"), "");
+    writeFileSync(join(fakeExplainroo, "src/env.js"), "// fake, retries\n");
+    r = await pre();
+    if (JSON.stringify(codes(r.blockers)) !== JSON.stringify(["retriesUnsupported"])) throw new Error("retries: " + JSON.stringify(r.blockers));
+    rmSync(join(fakeExplainroo, "retries"));
+    writeFileSync(join(fakeExplainroo, "src/env.js"), "// fake, no retries\n");
     // 4. Confirmed: the run gets exactly ELEVENLABS_API_KEY with .env files off, and the key is redacted.
     const before = readFileSync(join(tmp, "env-log.jsonl"), "utf8").trim().split("\n").length;
     const run = await call("start_stage", { projectId: beta.id, stage: "voice", confirmed: ["maySpend"] });
@@ -986,10 +1001,10 @@ try {
     const text = JSON.stringify(out);
     if (text.includes(KEYS.good)) throw new Error("the key reached the run output");
     if (!/buying speech with key \[redacted\]/.test(text)) throw new Error("expected the redacted debug line: " + text.slice(0, 400));
-    if (!/Key passed to this run only: ELEVENLABS_API_KEY/.test(text) || !/EXPLAINROO_ENV_FILES=0/.test(text)) throw new Error("the run notes do not say what was passed");
+    if (!/Key passed to this run only: ELEVENLABS_API_KEY/.test(text) || !/EXPLAINROO_ENV_FILES=0/.test(text) || !/EXPLAINROO_ELEVENLABS_RETRIES=0/.test(text)) throw new Error("the run notes do not say what was passed");
     if (out.run.status !== "succeeded") throw new Error("paid voice run: " + out.run.status);
     const entry = readFileSync(join(tmp, "env-log.jsonl"), "utf8").trim().split("\n").slice(before).map((l) => JSON.parse(l)).find((e) => e.cmd === "voice");
-    if (!entry || !entry.filesOff || JSON.stringify(entry.withheld) !== JSON.stringify(["ELEVENLABS_API_KEY"])) throw new Error("paid run env: " + JSON.stringify(entry));
+    if (!entry || !entry.filesOff || !entry.noRetry || JSON.stringify(entry.withheld) !== JSON.stringify(["ELEVENLABS_API_KEY"])) throw new Error("paid run env: " + JSON.stringify(entry));
     // Back to a free voice and no key, as the suite found it.
     writeFileSync(join(videos, "beta/video.json"), JSON.stringify({ title: "Beta video", voice: "af_heart" }));
     await call("remove_provider_key", { providerId: "elevenlabs" });
@@ -998,9 +1013,19 @@ try {
 
   await test("providers: only key checks got a key (exactly one, isolated); no inherited credential reached any child; no key was written anywhere", async () => {
     const log = readFileSync(join(tmp, "env-log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-    const checks = log.filter((e) => e.cmd === "voices" && e.provider);
+    // Retry probes get a dummy value and Studio's local stand-in address, never a stored key.
+    const probes = log.filter((e) => e.retryProbe);
+    if (!probes.length) throw new Error("no retry probe ran");
+    for (const p of probes) if (JSON.stringify(p.withheld.sort()) !== JSON.stringify(["ELEVENLABS_API_KEY", "EXPLAINROO_ELEVENLABS_URL"])) throw new Error("retry probe env: " + JSON.stringify(p));
+    // Both switches reach every Explainroo process Studio starts, except the catalogue run that
+    // reports whether Explainroo has its own key (no credential, offline).
+    const catalogue = (e) => e.cmd === "services" && !e.config;
+    const missing = log.filter((e) => !catalogue(e) && !(e.filesOff && e.noRetry));
+    if (missing.length) throw new Error("processes without both switches: " + JSON.stringify(missing.map((e) => e.cmd)));
+    const checks = log.filter((e) => e.cmd === "voices" && e.provider && !e.retryProbe);
     const paid = log.filter((e) => e.cmd === "voice" && e.project?.endsWith("/beta") && e.withheld.length);
     const others = log.filter((e) => !(e.cmd === "voices" && e.provider) && !paid.includes(e));
+    for (const kind of ["doctor", "history", "init", "themes"]) if (!log.some((e) => e.cmd === kind)) throw new Error(kind + " runs missing from the log");
     if (paid.length !== 1 || JSON.stringify(paid[0].withheld) !== JSON.stringify(["ELEVENLABS_API_KEY"]) || !paid[0].filesOff) throw new Error("paid runs: " + JSON.stringify(paid));
     // Every stage run had .env files off (this Explainroo supports the switch).
     const stageCmds = ["voice", "check", "sheet", "still", "render", "verify"];

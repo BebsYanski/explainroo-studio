@@ -236,6 +236,15 @@ pub async fn start_stage(
     launch(&db, &cache, &keys, &runner, request).await
 }
 
+/// Whether this launch will pass a stored key (a paid run with a provider Studio handles).
+fn secret_env_planned(cost: &crate::services::stages::cost::CostAssessment) -> bool {
+    cost.may_spend
+        && cost
+            .providers
+            .iter()
+            .any(|x| stage_keys::stage_env(x).is_some())
+}
+
 pub(super) struct Launch {
     pub project_id: i64,
     pub stage: String,
@@ -318,14 +327,18 @@ pub(super) async fn launch(
         env.push(("EXPLAINROO_CHROME".into(), chrome.clone()));
     }
     // Isolation (PHASE_F_DESIGN 12.1, lever D): no .env file may supply a key to a Studio run.
+    // Always sent (ignored by an Explainroo without them); a paid run also needs them proven.
+    env.extend(providers::studio_switches());
     let mut key_notes = Vec::new();
     if p.plan.isolation == Some(true) {
-        env.push((
-            providers::ENV_FILES_SWITCH.0.into(),
-            providers::ENV_FILES_SWITCH.1.into(),
-        ));
         key_notes.push(
             "Isolated run: Explainroo reads no .env key files (EXPLAINROO_ENV_FILES=0)."
+                .to_string(),
+        );
+    }
+    if p.plan.no_retry == Some(true) && secret_env_planned(&p.report.cost) {
+        key_notes.push(
+            "ElevenLabs requests are sent once, never retried (EXPLAINROO_ELEVENLABS_RETRIES=0)."
                 .to_string(),
         );
     }

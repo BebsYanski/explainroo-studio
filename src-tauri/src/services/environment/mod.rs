@@ -641,7 +641,7 @@ pub fn run_doctor(
     let entry = root.join("bin/explainroo.js");
     let entry_text = path_text(&entry);
     let args = [entry_text.as_str(), "doctor", "--json"];
-    let mut extra_env = vec![];
+    let mut extra_env = crate::services::providers::studio_switches();
     if let Some(c) = chrome_override {
         extra_env.push(("EXPLAINROO_CHROME".to_string(), c.to_string()));
     }

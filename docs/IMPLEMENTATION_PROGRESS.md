@@ -205,9 +205,20 @@ Ubuntu 26.04, GNOME 50, Wayland. Node 22.23.3 via nvm (also a distro `/usr/bin/n
   - voice still Kokoro until the owner sets the ElevenLabs voice.
 - **No provider call has been made.**
 
+## F.2 conditions (2026-12-17, 0.16.1)
+- **Explainroo patch** (clone `../explainroo-env-only`, branch `studio-env-only`, not merged): commits `5ebd7a4` (`.env` files off) and `3a5c340` (ElevenLabs sends each request once). The full diff is in `docs/proposals/EXPLAINROO_ENV_ONLY.patch`.
+- **`.env` audit:**
+  - every key or setting read goes through `findEnvSource` (also used by `findEnv` and `settingValue`), which returns nothing from files under the switch;
+  - the only direct file reads (`oauth.js`) use the file that `findEnvSource` returned, which is none under the switch;
+  - every write goes through `writeKeys` (also used by `saveKey`, `saveKeys`, `connect`, `doctor --fetch` and OAuth renewal), which refuses under the switch;
+  - there is no dotenv loader.
+- **Explainroo suite on a quiet machine:** baseline 894 tests, 884 passed, 4 failed, 6 skipped; patched 903, 893 passed, 4 failed, 6 skipped. The same 4 fail in both (an installed espeak-ng; three npm-packaging tests), with no new failure. All 9 new tests pass.
+- **Studio:** both switches go to every Explainroo process (except the offline catalogue run); `probe_no_retry`; the `retriesUnsupported` blocker; the runner drain fix. Real-code probes (read-only, local stand-in only): the production checkout supports neither switch, the patched clone both.
+- **Owner instructions for the one real test:** [F2_REAL_TEST.md](F2_REAL_TEST.md).
+
 ## Next step
 The owner:
 1. reviews the Explainroo patch and approves merging it into the production checkout;
-2. installs 0.16.0 and saves the ElevenLabs key in Provider keys.
+2. installs 0.16.1 and saves the ElevenLabs key in Provider keys.
 
 Then the single real test runs on the scratch project.

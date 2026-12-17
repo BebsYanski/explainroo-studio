@@ -707,4 +707,10 @@ Authorized by the owner with conditions: ElevenLabs only (Cartesia later); the o
   All of these come on top of the unchanged `paidVoiceBlocked` and `maySpend` (per-run confirmation). A key never lifts either.
 - **Voices:** Provider keys › Voices lists the voices a stored key may use (the same free, isolated command as the check) and copies a ready `"voice": {...}` setting. Studio does not edit `video.json` itself; the owner pastes it in the Files editor, which backs the file up before saving.
 - **Spend:** the project's spend line now also shows characters per provider from Explainroo's history (ElevenLabs bills per character).
-- **Not Studio's choice:** Explainroo's ElevenLabs connector sends one more try after a clear 5xx or 429 answer (its documented rule; nothing is made on such an answer). It never re-sends after a timeout or a dropped connection. Studio itself never retries a stage.
+- **Retries (corrected in 0.16.1):**
+  - Unpatched, Explainroo's ElevenLabs connector makes up to **3 attempts** on a 429 or 5xx answer. It never re-sends after a timeout or a dropped connection.
+  - The opt-in `EXPLAINROO_ELEVENLABS_RETRIES=0` (second commit of the Explainroo patch) sends each request once.
+  - Studio sends it to every Explainroo process, and a paid ElevenLabs run is allowed only after `providers::probe_no_retry` proves it. That probe points Explainroo at a local 503 server inside Studio, with a dummy value instead of a key, and counts the requests (1 = supported).
+  - Studio itself never retries a stage.
+- **Switch coverage (0.16.1):** both switches go to every Explainroo process Studio starts (stages, doctor, history, `init` and catalogs, key checks, both probes). The one exception is the offline catalogue run behind "Explainroo also has its own key": no credential, read-only, a yes/no flag.
+- **Runner fix (0.16.1):** after a process exits, output is read until the pipes end (cap 30 s). The short `drain_timeout` applies only while leftover processes hold them open; Windows, which cannot see leftovers, keeps a fixed 5 s window. Previously, final output could be lost on a busy machine.

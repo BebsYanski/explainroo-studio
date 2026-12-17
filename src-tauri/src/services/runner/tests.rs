@@ -478,12 +478,35 @@ exit 3"#;
     assert!(all.iter().any(|l| l == "err [redacted]"));
     // Only the credential Studio passed is in the child's environment.
     let names: Vec<&str> = all.iter().filter_map(|l| l.strip_prefix("name ")).collect();
-    assert!(names.contains(&"PATH"));
+    assert!(names.contains(&"PATH"), "{names:?}");
     let creds: Vec<&&str> = names
         .iter()
         .filter(|n| crate::services::runner::child_env::is_withheld(n))
         .collect();
     assert_eq!(creds, [&"STUDIO_RUN_API_KEY"]);
+}
+
+#[test]
+fn output_written_just_before_exit_is_never_cut_off_by_the_drain_timeout() {
+    // A tiny drain timeout and a slow reader stand-in: lots of output, then exit. With no
+    // leftover process, every line must arrive however long reading takes.
+    let f = fixture_with(|c| c.drain_timeout = Duration::from_millis(1));
+    let run = f
+        .runner
+        .start(
+            f.project,
+            "test:drain",
+            "guided",
+            sh(
+                &f,
+                "i=0; while [ $i -lt 3000 ]; do echo \"line $i\"; i=$((i+1)); done; echo last-line",
+            ),
+        )
+        .unwrap();
+    f.rec.wait_final(run.id, T);
+    let out = f.rec.texts(run.id, Stream::Stdout);
+    assert_eq!(out.len(), 3001, "lines lost: got {}", out.len());
+    assert_eq!(out.last().map(String::as_str), Some("last-line"));
 }
 
 #[test]

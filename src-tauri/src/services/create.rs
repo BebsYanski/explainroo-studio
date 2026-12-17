@@ -282,7 +282,7 @@ pub fn listing(
         args: &all,
         cwd: entry.parent(),
         path_env: Some(path_env),
-        extra_env: vec![],
+        extra_env: crate::services::providers::studio_switches(),
         timeout: Duration::from_secs(30),
     })
     .map_err(|e| format!("could not run Explainroo: {e}"))?;
@@ -311,7 +311,7 @@ pub fn run_init(
         args: &all,
         cwd: target.parent(),
         path_env: Some(path_env),
-        extra_env: vec![],
+        extra_env: crate::services::providers::studio_switches(),
         timeout: Duration::from_secs(60),
     })
     .map_err(|e| AppError::Invalid(format!("could not run Explainroo: {e}")))?;

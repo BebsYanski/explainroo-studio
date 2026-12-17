@@ -365,7 +365,11 @@ fn run_free_check(
             args: &args,
             cwd: Some(&scratch.work()),
             path_env: Some(er.path_env.clone()),
-            extra_env: vec![("EXPLAINROO_CONFIG".into(), config)],
+            extra_env: [
+                vec![("EXPLAINROO_CONFIG".into(), config)],
+                studio_switches(),
+            ]
+            .concat(),
             timeout: Duration::from_secs(60),
         },
         &[(check.env, key)],
@@ -452,8 +456,21 @@ pub fn explainroo_from(
 }
 
 /// The switch that makes Explainroo read keys and settings from the environment only
-/// (proposals/EXPLAINROO_ENV_ONLY.md). Studio sets it on every stage run when supported.
+/// (proposals/EXPLAINROO_ENV_ONLY.md).
 pub const ENV_FILES_SWITCH: (&str, &str) = ("EXPLAINROO_ENV_FILES", "0");
+/// The switch that makes Explainroo send each ElevenLabs request once (no retry on 429/5xx).
+pub const ELEVENLABS_RETRIES_SWITCH: (&str, &str) = ("EXPLAINROO_ELEVENLABS_RETRIES", "0");
+
+/// Set on every Explainroo process Studio starts (stages, probes, key checks, init), except the
+/// catalogue run that reports whether Explainroo has its own key (`load_catalogue`). An Explainroo
+/// that does not know them ignores them, so they are always safe to send; a paid run additionally
+/// requires proof that they work (`probe_isolation`, `probe_no_retry`).
+pub fn studio_switches() -> Vec<(String, String)> {
+    [ENV_FILES_SWITCH, ELEVENLABS_RETRIES_SWITCH]
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
 
 /// Whether this Explainroo honours `EXPLAINROO_ENV_FILES=0`, proven by behaviour rather than by a
 /// version number: an empty Studio-owned settings folder gets a `.env` with a dummy ElevenLabs
@@ -477,9 +494,11 @@ pub fn probe_isolation(er: &Explainroo, isolation: &Path) -> Result<bool, String
                 "EXPLAINROO_CONFIG".into(),
                 scratch.config().display().to_string(),
             ),
-            (ENV_FILES_SWITCH.0.into(), ENV_FILES_SWITCH.1.into()),
             ("EXPLAINROO_OFFLINE".into(), "1".into()),
-        ],
+        ]
+        .into_iter()
+        .chain(studio_switches())
+        .collect(),
         timeout: Duration::from_secs(30),
     })
     .map_err(|e| format!("Explainroo could not be started ({e})"))?;
@@ -496,6 +515,69 @@ pub fn probe_isolation(er: &Explainroo, isolation: &Path) -> Result<bool, String
         Some(false) => Ok(true),
         Some(true) => Ok(false),
         None => Err("Explainroo's service list has no ElevenLabs entry.".into()),
+    }
+}
+
+/// Not a key: the value the retry probe sends to Studio's own local stand-in server.
+pub const RETRY_PROBE_VALUE: &str = "studio-retry-probe-not-a-key";
+
+/// Whether this Explainroo honours `EXPLAINROO_ELEVENLABS_RETRIES=0`, proven by behaviour: a
+/// local server inside Studio (127.0.0.1, random port) answers every request with 503 and counts
+/// them, and Explainroo lists ElevenLabs voices against it (`EXPLAINROO_ELEVENLABS_URL`) with a
+/// dummy value instead of a key. One request means the switch works; more means it retried.
+/// Nothing reaches ElevenLabs.
+pub fn probe_no_retry(er: &Explainroo, isolation: &Path) -> Result<bool, String> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server =
+        tiny_http::Server::http("127.0.0.1:0").map_err(|e| format!("no local port: {e}"))?;
+    let port = server
+        .server_addr()
+        .to_ip()
+        .map(|a| a.port())
+        .ok_or("no local port")?;
+    let server = std::sync::Arc::new(server);
+    let count = std::sync::Arc::new(AtomicUsize::new(0));
+    let (s2, c2) = (server.clone(), count.clone());
+    let handle = std::thread::spawn(move || {
+        for req in s2.incoming_requests() {
+            c2.fetch_add(1, Ordering::SeqCst);
+            let _ = req.respond(tiny_http::Response::from_string("{}").with_status_code(503));
+        }
+    });
+    let scratch = Scratch::new(isolation)?;
+    let entry = er.entry.to_str().ok_or("bad Explainroo path")?;
+    let out = probe::run(&Probe {
+        program: &er.node,
+        args: &[entry, "voices", "--provider", "elevenlabs", "--json"],
+        cwd: Some(&scratch.work()),
+        path_env: Some(er.path_env.clone()),
+        extra_env: [
+            vec![
+                (
+                    "EXPLAINROO_CONFIG".into(),
+                    scratch.config().display().to_string(),
+                ),
+                (
+                    "EXPLAINROO_ELEVENLABS_URL".into(),
+                    format!("http://127.0.0.1:{port}"),
+                ),
+                ("ELEVENLABS_API_KEY".into(), RETRY_PROBE_VALUE.into()),
+            ],
+            studio_switches(),
+        ]
+        .concat(),
+        timeout: Duration::from_secs(30),
+    });
+    server.unblock();
+    let _ = handle.join();
+    let out = out.map_err(|e| format!("Explainroo could not be started ({e})"))?;
+    if out.timed_out {
+        return Err("Explainroo did not answer the retry check.".into());
+    }
+    match count.load(Ordering::SeqCst) {
+        0 => Err("Explainroo did not reach the local stand-in during the retry check.".into()),
+        1 => Ok(true),
+        _ => Ok(false),
     }
 }
 

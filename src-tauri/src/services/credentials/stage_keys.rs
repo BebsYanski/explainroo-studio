@@ -31,6 +31,9 @@ pub struct KeyPlan {
     /// `Some(true)` when Explainroo honours EXPLAINROO_ENV_FILES=0; `None` when it could not be
     /// determined (Explainroo missing or the check failed), which counts as unsupported.
     pub isolation: Option<bool>,
+    /// `Some(true)` when Explainroo sends each ElevenLabs request once
+    /// (EXPLAINROO_ELEVENLABS_RETRIES=0); `None` when unknown, which counts as unsupported.
+    pub no_retry: Option<bool>,
     /// Providers (of STAGE_PROVIDERS) with a key in the key store.
     pub keys: Vec<String>,
     /// Why the key store could not be read, if it could not.
@@ -42,7 +45,7 @@ type SupportKey = (PathBuf, Option<SystemTime>);
 pub struct StageKeys {
     pub vault: Arc<Vault>,
     pub isolation_dir: PathBuf,
-    support: Mutex<Option<(SupportKey, bool)>>,
+    support: Mutex<Option<(SupportKey, (bool, bool))>>,
 }
 
 impl StageKeys {
@@ -54,33 +57,36 @@ impl StageKeys {
         }
     }
 
-    /// Cached per Explainroo entry and the modification time of its `src/env.js`, so an update of
-    /// Explainroo is checked again.
-    pub fn isolation_supported(&self, er: &Explainroo) -> Option<bool> {
-        let env_js = er
-            .entry
-            .parent()
-            .and_then(|b| b.parent())
-            .map(|r| r.join("src/env.js"));
-        let mtime = env_js
-            .and_then(|p| std::fs::metadata(p).ok())
-            .and_then(|m| m.modified().ok());
-        let key = (er.entry.clone(), mtime);
+    /// (isolation, no-retry) support, proven by behaviour. Cached per Explainroo entry and the
+    /// modification times of `src/env.js` and `src/connectors/elevenlabs.js`, so an update of
+    /// Explainroo is checked again. A failed check is not cached and counts as unsupported.
+    pub fn support(&self, er: &Explainroo) -> (Option<bool>, Option<bool>) {
+        let root = er.entry.parent().and_then(|b| b.parent());
+        let mtime = |rel: &str| {
+            root.map(|r| r.join(rel))
+                .and_then(|p| std::fs::metadata(p).ok())
+                .and_then(|m| m.modified().ok())
+        };
+        let newest = mtime("src/env.js").max(mtime("src/connectors/elevenlabs.js"));
+        let key = (er.entry.clone(), newest);
         if let Ok(guard) = self.support.lock()
-            && let Some((k, v)) = guard.as_ref()
+            && let Some((k, (iso, retry))) = guard.as_ref()
             && *k == key
         {
-            return Some(*v);
+            return (Some(*iso), Some(*retry));
         }
-        let result = providers::probe_isolation(er, &self.isolation_dir).ok()?;
-        if let Ok(mut guard) = self.support.lock() {
-            *guard = Some((key, result));
+        let iso = providers::probe_isolation(er, &self.isolation_dir).ok();
+        let retry = providers::probe_no_retry(er, &self.isolation_dir).ok();
+        if let (Some(i), Some(r)) = (iso, retry)
+            && let Ok(mut guard) = self.support.lock()
+        {
+            *guard = Some((key, (i, r)));
         }
-        Some(result)
+        (iso, retry)
     }
 
     pub fn plan(&self, er: Option<&Explainroo>) -> KeyPlan {
-        let isolation = er.and_then(|er| self.isolation_supported(er));
+        let (isolation, no_retry) = er.map(|er| self.support(er)).unwrap_or((None, None));
         let mut keys = Vec::new();
         let mut store_error = None;
         for (provider, env) in STAGE_PROVIDERS {
@@ -92,6 +98,7 @@ impl StageKeys {
         }
         KeyPlan {
             isolation,
+            no_retry,
             keys,
             store_error,
         }

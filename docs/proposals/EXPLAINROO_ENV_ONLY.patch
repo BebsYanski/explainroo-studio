@@ -1,7 +1,7 @@
 From 5ebd7a44589499e660ed8011eeba6dc39f62c9bd Mon Sep 17 00:00:00 2001
 From: BebsYanski <bebongnchuy@gmail.com>
 Date: Tue, 15 Dec 2026 21:38:15 +0100
-Subject: [PATCH] EXPLAINROO_ENV_FILES=0: keys and settings from the
+Subject: [PATCH 1/2] EXPLAINROO_ENV_FILES=0: keys and settings from the
  environment only
 
 A caller that hands over every key itself, like Explainroo Studio, can set
@@ -248,6 +248,138 @@ index 0000000..5c16ceb
 +  assert.doesNotMatch(r.out + r.err, /a-key-that-must-not-be-saved/);
 +  assert.deepEqual(fs.readdirSync(settings).filter((f) => f.endsWith('.env')), []);
 +});
+-- 
+2.53.0
+
+
+From 3a5c34093cf398c6be45b612939ff1ca2fe4c3a2 Mon Sep 17 00:00:00 2001
+From: BebsYanski <bebongnchuy@gmail.com>
+Date: Wed, 16 Dec 2026 16:23:21 +0100
+Subject: [PATCH 2/2] EXPLAINROO_ELEVENLABS_RETRIES=0: send each ElevenLabs
+ request once
+
+A busy answer (429 or 5xx) then ends the command instead of getting two
+more tries. Read from the environment only. Unset, nothing changes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ docs/settings.md                |  4 ++-
+ src/connectors/elevenlabs.js    | 13 ++++++--
+ test/elevenlabs-retries.test.js | 59 +++++++++++++++++++++++++++++++++
+ 3 files changed, 73 insertions(+), 3 deletions(-)
+ create mode 100644 test/elevenlabs-retries.test.js
+
+diff --git a/docs/settings.md b/docs/settings.md
+index de67b39..76974ad 100644
+--- a/docs/settings.md
++++ b/docs/settings.md
+@@ -170,6 +170,8 @@ explainroo uses the first value it finds. It looks in the environment, then
+ settings folder. A program that runs explainroo and hands over every key
+ itself, like Explainroo Studio, can set `EXPLAINROO_ENV_FILES=0` in the
+ environment. explainroo then reads keys and settings from the environment only,
+-and saves nothing to a `.env` file. A `.env` file cannot set it. New projects list `.env` in their `.gitignore`. An older
++and saves nothing to a `.env` file. A `.env` file cannot set it. `EXPLAINROO_ELEVENLABS_RETRIES=0`, also from the environment only, sends each
++ElevenLabs request once, so a busy answer ends the command instead of being
++tried again. New projects list `.env` in their `.gitignore`. An older
+ project may not, so check before you put a key there. Never print a key, and
+ never put it in a script, a commit or a log.
+diff --git a/src/connectors/elevenlabs.js b/src/connectors/elevenlabs.js
+index 2c7fd91..043bc1d 100644
+--- a/src/connectors/elevenlabs.js
++++ b/src/connectors/elevenlabs.js
+@@ -18,8 +18,17 @@ function apiKey(dir) {
+   return key;
+ }
+ 
++// EXPLAINROO_ELEVENLABS_RETRIES=0 sends each request once: a 429 or 5xx answer then
++// ends the command instead of being tried again. A caller that wants exactly one
++// request per sentence, like Explainroo Studio, sets it. It is read from the
++// environment only, never from a .env file. Unset, a busy answer gets two more tries.
++export function elevenTries(env = process.env) {
++  return env.EXPLAINROO_ELEVENLABS_RETRIES === '0' ? 1 : 3;
++}
++
+ async function request(url, key, options = {}) {
+-  for (let attempt = 0; attempt < 3; attempt++) {
++  const tries = elevenTries();
++  for (let attempt = 0; attempt < tries; attempt++) {
+     let res;
+     try {
+       res = await fetch(url, { ...options, signal: AbortSignal.timeout(120000), headers: { 'xi-api-key': key, 'Content-Type': 'application/json' } });
+@@ -32,7 +41,7 @@ async function request(url, key, options = {}) {
+     if (status === 'quota_exceeded' || res.status === 402) throw new ServiceError('the ElevenLabs account has no characters left. Ask the user to check their plan.', 'refused');
+     if (status === 'voice_not_found' || res.status === 404) throw new ServiceError('ElevenLabs could not find that voice id. Run "explainroo voices --provider elevenlabs" and check voice.id.', 'refused');
+     if (res.status === 401 || res.status === 403) throw new ServiceError('ElevenLabs rejected the API key. Ask the user to check the key and its permissions.', 'refused');
+-    if ((res.status === 429 || res.status >= 500) && attempt < 2) {
++    if ((res.status === 429 || res.status >= 500) && attempt < tries - 1) {
+       await sleep(250 * 2 ** attempt);
+       continue;
+     }
+diff --git a/test/elevenlabs-retries.test.js b/test/elevenlabs-retries.test.js
+new file mode 100644
+index 0000000..0c1f0da
+--- /dev/null
++++ b/test/elevenlabs-retries.test.js
+@@ -0,0 +1,59 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import fs from 'node:fs';
++import http from 'node:http';
++import os from 'node:os';
++import path from 'node:path';
++import { spawn } from 'node:child_process';
++import { fileURLToPath } from 'node:url';
++import { elevenTries } from '../src/connectors/elevenlabs.js';
++
++const bin = fileURLToPath(new URL('../bin/explainroo.js', import.meta.url));
++
++test('EXPLAINROO_ELEVENLABS_RETRIES=0 means one try; unset or anything else keeps three', () => {
++  assert.equal(elevenTries({ EXPLAINROO_ELEVENLABS_RETRIES: '0' }), 1);
++  for (const value of [undefined, '', '1', '3', 'no', ' 0']) assert.equal(elevenTries({ EXPLAINROO_ELEVENLABS_RETRIES: value }), 3, JSON.stringify(value));
++});
++
++// A local stand-in for ElevenLabs that answers every request with `status` and counts them.
++async function busyServer(t, status) {
++  const seen = [];
++  const server = http.createServer((req, res) => {
++    seen.push(req.url);
++    res.writeHead(status, { 'Content-Type': 'application/json' });
++    res.end('{"detail":{"status":"busy"}}');
++  });
++  await new Promise((r) => server.listen(0, '127.0.0.1', r));
++  t.after(() => server.close());
++  return { url: `http://127.0.0.1:${server.address().port}`, seen };
++}
++
++function voices(t, url, extra) {
++  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'explainroo-retries-'));
++  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
++  return new Promise((resolve) => {
++    const child = spawn(process.execPath, [bin, 'voices', '--provider', 'elevenlabs', '--json'], {
++      cwd,
++      env: { PATH: process.env.PATH, HOME: process.env.HOME, EXPLAINROO_CONFIG: cwd, EXPLAINROO_ELEVENLABS_URL: url, ELEVENLABS_API_KEY: 'test-key-not-real', ...extra },
++    });
++    let out = '';
++    child.stdout.on('data', (d) => (out += d));
++    child.stderr.on('data', (d) => (out += d));
++    child.on('close', (code) => resolve({ code, out }));
++  });
++}
++
++for (const status of [429, 503]) {
++  test(`a ${status} answer: one request with the switch, three without (terminal behaviour unchanged)`, async (t) => {
++    const once = await busyServer(t, status);
++    const r1 = await voices(t, once.url, { EXPLAINROO_ELEVENLABS_RETRIES: '0' });
++    assert.notEqual(r1.code, 0);
++    assert.match(r1.out, /ElevenLabs is busy/);
++    assert.equal(once.seen.length, 1, `requests: ${once.seen.join(', ')}`);
++
++    const normal = await busyServer(t, status);
++    const r3 = await voices(t, normal.url, {});
++    assert.notEqual(r3.code, 0);
++    assert.equal(normal.seen.length, 3, `requests: ${normal.seen.join(', ')}`);
++  });
++}
 -- 
 2.53.0
 

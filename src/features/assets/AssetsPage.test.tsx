@@ -327,5 +327,5 @@ describe("AssetsPage", () => {
     expect(screen.getByText("Showing 120 of 300")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show more" }));
     expect(within(grid()).getAllByRole("listitem")).toHaveLength(240);
-  });
+  }, 20_000); // renders 300 tiles in jsdom: slow when the whole suite runs in parallel
 });

@@ -84,7 +84,7 @@ pub fn run(
         args: &[entry_s, "history", project_s, "--json"],
         cwd: Some(project),
         path_env: Some(path_env),
-        extra_env: vec![],
+        extra_env: crate::services::providers::studio_switches(),
         timeout: Duration::from_secs(60),
     })
     .map_err(|e| format!("could not run explainroo history: {e}"))?;

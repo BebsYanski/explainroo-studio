@@ -480,15 +480,30 @@ impl Runner {
         let status = child.wait();
         let duration = act.started.elapsed();
 
-        // Let the readers drain what the process wrote, but do not wait on pipes held open by
-        // leftover grandchildren.
-        let deadline = Instant::now() + self.cfg.drain_timeout;
+        // Let the readers drain what the process wrote. When nothing of the run is left, every
+        // writer is gone and the pipes will end, so keep reading however slow the machine is
+        // (capped at DRAIN_CAP). Only pipes held open by leftover grandchildren get the short
+        // `drain_timeout`, so they cannot keep the run open.
+        const DRAIN_CAP: Duration = Duration::from_secs(30);
+        let drain_start = Instant::now();
         let mut drained = 0;
         while drained < 2 {
-            let left = deadline.saturating_duration_since(Instant::now());
-            match done_rx.recv_timeout(left) {
+            match done_rx.recv_timeout(Duration::from_millis(50)) {
                 Ok(()) => drained += 1,
-                Err(_) => break,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let waited = drain_start.elapsed();
+                    // Windows cannot see leftovers (no process groups here), so it keeps a fixed,
+                    // longer window instead of waiting for the cap.
+                    let (leftovers, short) = if cfg!(unix) {
+                        (process::group_alive(act.pid), self.cfg.drain_timeout)
+                    } else {
+                        (true, self.cfg.drain_timeout.max(Duration::from_secs(5)))
+                    };
+                    if waited >= DRAIN_CAP || (leftovers && waited >= short) {
+                        break;
+                    }
+                }
             }
         }
 

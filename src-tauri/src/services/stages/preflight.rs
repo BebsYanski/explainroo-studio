@@ -264,6 +264,12 @@ pub fn evaluate(i: &Inputs<'_>) -> PreflightReport {
                     "The installed Explainroo cannot be told to ignore its .env key files (EXPLAINROO_ENV_FILES), so Studio will not run a paid voice with it: another key could enter the run. Update Explainroo, or run this stage in a terminal.",
                     Some("diagnostics"),
                 ));
+            } else if i.keys.no_retry != Some(true) {
+                blockers.push(item(
+                    "retriesUnsupported",
+                    "The installed Explainroo cannot be told to send each ElevenLabs request only once (EXPLAINROO_ELEVENLABS_RETRIES), so Studio will not run a paid voice with it: a busy answer could be tried again. Update Explainroo, or run this stage in a terminal.",
+                    Some("diagnostics"),
+                ));
             } else if !i.keys.keys.iter().any(|k| k == p) {
                 blockers.push(item(
                     "keyMissing",
@@ -379,6 +385,7 @@ mod tests {
             check: None,
             keys: crate::services::credentials::stage_keys::KeyPlan {
                 isolation: Some(true),
+                no_retry: Some(true),
                 keys: vec!["elevenlabs".into()],
                 store_error: None,
             },
@@ -493,6 +500,15 @@ mod tests {
             );
         }
         f.keys.isolation = Some(true);
+        for retry in [Some(false), None] {
+            f.keys.no_retry = retry;
+            assert_eq!(
+                codes(&run(&f, "voice", &[]).blockers),
+                ["retriesUnsupported"],
+                "{retry:?}"
+            );
+        }
+        f.keys.no_retry = Some(true);
         // Cartesia (later step) and unknown providers: not from Studio.
         for provider in ["cartesia", "newvendor"] {
             f.video = json!({"voice": {"provider": provider, "id": "v1"}});
